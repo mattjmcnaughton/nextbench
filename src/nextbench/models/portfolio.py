@@ -1,0 +1,134 @@
+"""Portfolio ownership and ordered content; identity is never an email address."""
+
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
+
+from nextbench.db import metadata
+
+
+def timestamps():
+    return Column("created_at", Integer, nullable=False), Column(
+        "updated_at", Integer, nullable=False
+    )
+
+
+users = Table(
+    "users",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("issuer", Text, nullable=False),
+    Column("subject", Text, nullable=False),
+    Column("email", Text),
+    Column("display_name", Text),
+    Column("disabled_at", Integer),
+    *timestamps(),
+    UniqueConstraint("issuer", "subject"),
+    CheckConstraint("length(issuer)>0 AND length(subject)>0", name="identity"),
+)
+portfolios = Table(
+    "portfolios",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column(
+        "owner_user_id",
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("time_zone", Text, nullable=False, server_default="America/New_York"),
+    Column("revision", Integer, nullable=False, server_default="0"),
+    *timestamps(),
+    CheckConstraint("revision>=0", name="revision"),
+)
+STAGES = (
+    "Improving",
+    "Stable",
+    "Pre-release",
+    "Incubator",
+    "On deck",
+    "Considering",
+    "Tooling",
+)
+projects = Table(
+    "projects",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column(
+        "portfolio_id", ForeignKey("portfolios.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("name", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    Column("summary", Text, nullable=False, server_default=""),
+    Column("repository_url", Text),
+    Column("direction", Text, nullable=False, server_default=""),
+    Column("notes", Text, nullable=False, server_default=""),
+    Column("position", Integer, nullable=False),
+    *timestamps(),
+    UniqueConstraint("portfolio_id", "id"),
+    UniqueConstraint("portfolio_id", "position"),
+    CheckConstraint("position>=0", name="position"),
+    CheckConstraint(
+        "stage IN ('Improving','Stable','Pre-release','Incubator',"
+        "'On deck','Considering','Tooling')",
+        name="stage",
+    ),
+    CheckConstraint("length(trim(name)) BETWEEN 1 AND 200", name="name"),
+    CheckConstraint(
+        "length(summary)<=4000 AND length(direction)<=50000 AND length(notes)<=50000",
+        name="text_limits",
+    ),
+    CheckConstraint(
+        "repository_url IS NULL OR length(repository_url)<=2048", name="url_length"
+    ),
+)
+next_steps = Table(
+    "next_steps",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("portfolio_id", String, nullable=False),
+    Column("project_id", String, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("due_on", Text),
+    Column("completed_at", Integer),
+    Column("position", Integer, nullable=False),
+    *timestamps(),
+    ForeignKeyConstraint(
+        ["portfolio_id", "project_id"],
+        ["projects.portfolio_id", "projects.id"],
+        ondelete="CASCADE",
+    ),
+    UniqueConstraint("project_id", "position"),
+    CheckConstraint("position>=0", name="position"),
+    CheckConstraint("length(trim(text)) BETWEEN 1 AND 500", name="text"),
+)
+weekly_goals = Table(
+    "weekly_goals",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column(
+        "portfolio_id", ForeignKey("portfolios.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("project_id", String),
+    Column("week_start_on", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("completed_at", Integer),
+    Column("position", Integer, nullable=False),
+    *timestamps(),
+    ForeignKeyConstraint(
+        ["portfolio_id", "project_id"], ["projects.portfolio_id", "projects.id"]
+    ),
+    UniqueConstraint("portfolio_id", "week_start_on", "position"),
+    CheckConstraint("position>=0", name="position"),
+    CheckConstraint("length(trim(text)) BETWEEN 1 AND 500", name="text"),
+)
+Index("ix_weekly_goals_project", weekly_goals.c.portfolio_id, weekly_goals.c.project_id)
