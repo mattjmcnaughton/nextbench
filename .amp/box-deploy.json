@@ -1,0 +1,9 @@
+{
+  "targets": {
+    "default": {
+      "on": "mattjmcnaughton/apps",
+      "name": "nextbench",
+      "domain": "nextbench.mattjmcnaughton.com"
+    }
+  }
+}
