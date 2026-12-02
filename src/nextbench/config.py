@@ -31,6 +31,8 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if self.demo_mode or not self.base_url.startswith("https://"):
                 raise ValueError("Production requires HTTPS and forbids demo mode")
+            if not self.database_url.startswith("postgresql+asyncpg://"):
+                raise ValueError("Production requires a postgresql+asyncpg:// URL")
             if not all(
                 (
                     self.auth0_issuer,

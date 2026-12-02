@@ -2,25 +2,19 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 
 from nextbench.app import create_app
 from nextbench.config import Settings
-from nextbench.db import metadata
 
 
 @pytest.fixture
-def client(tmp_path):
-    path = tmp_path / "app.db"
-    engine = create_engine(f"sqlite:///{path}")
-    metadata.create_all(engine)
-    engine.dispose()
+def client(database_url):
     app = create_app(
         Settings(
             environment="test",
             base_url="http://testserver",
             demo_mode=True,
-            database_url=f"sqlite+aiosqlite:///{path}",
+            database_url=database_url,
         )
     )
     with TestClient(app) as browser:

@@ -1,4 +1,4 @@
-"""File-backed SQLite contracts through the shared public application operations."""
+"""Real-database contracts through the shared public application operations."""
 
 import asyncio
 
@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import insert, text
 
-from nextbench.db import make_engine, metadata
+from nextbench.db import make_engine, read_transaction, write_transaction
 from nextbench.models.auth import browser_sessions
 from nextbench.models.portfolio import portfolios, users
 from nextbench.security import CONTENT_SCOPES, Actor
@@ -14,10 +14,9 @@ from nextbench.services.content import backup_from_snapshot, execute, preview, r
 
 
 @pytest.fixture
-async def portfolio(tmp_path):
-    engine = make_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+async def portfolio(database_url):
+    engine = make_engine(database_url)
     async with engine.begin() as connection:
-        await connection.run_sync(metadata.create_all)
         for uid in ["alice", "bob"]:
             await connection.execute(
                 insert(users).values(
@@ -174,6 +173,8 @@ async def test_concurrent_writes_one_winner_and_no_lost_update(portfolio):
     assert loser.status_code == 412
     state = await read(engine, alice)
     assert state["portfolio"]["revision"] == 1 and len(state["projects"]) == 1
+    if engine.dialect.name != "sqlite":
+        return
     async with engine.connect() as connection:
         for pragma, expected in [
             ("foreign_keys", 1),
@@ -184,6 +185,27 @@ async def test_concurrent_writes_one_winner_and_no_lost_update(portfolio):
             assert (
                 await connection.execute(text(f"PRAGMA {pragma}"))
             ).scalar() == expected
+
+
+async def test_write_transactions_never_overlap(portfolio):
+    # Single-use codes and refresh rotation read then write without row locks,
+    # so a second writer must not start until the first commits.
+    engine, _, _ = portfolio
+    events = []
+    first_entered = asyncio.Event()
+
+    async def writer(name, hold):
+        async with write_transaction(engine) as connection:
+            events.append(f"{name} start")
+            first_entered.set()
+            await connection.execute(text("SELECT 1"))
+            await asyncio.sleep(hold)
+            events.append(f"{name} end")
+
+    first = asyncio.create_task(writer("first", 0.5))
+    await first_entered.wait()
+    await asyncio.gather(first, writer("second", 0))
+    assert events == ["first start", "first end", "second start", "second end"]
 
 
 async def test_backup_roundtrip_new_ids_and_atomic_bad_import(portfolio):
@@ -285,3 +307,23 @@ async def test_budget_and_multi_goal_copy_failures_rollback(portfolio, monkeypat
             {"goal_ids": [gid, "not-owned"], "week_start_on": "2026-12-07"},
         )
     assert await read(engine, alice) == state
+
+
+async def test_reads_see_one_snapshot(portfolio):
+    # A content read is several queries; a commit between them must not show.
+    engine, alice, _ = portfolio
+    async with read_transaction(engine) as connection:
+        count = text("SELECT count(*) FROM projects")
+        before = (await connection.execute(count)).scalar_one()
+        await execute(engine, alice, "create_project", {"name": "Late"}, 0)
+        assert (await connection.execute(count)).scalar() == before
+    assert len((await read(engine, alice))["projects"]) == before + 1
+
+
+async def test_nul_text_is_rejected_not_stored(portfolio):
+    # Postgres text cannot hold NUL; both databases must refuse it the same way.
+    engine, alice, _ = portfolio
+    with pytest.raises(HTTPException) as caught:
+        await execute(engine, alice, "create_project", {"name": "a\x00b"}, 0)
+    assert caught.value.status_code == 422
+    assert (await read(engine, alice))["portfolio"]["revision"] == 0

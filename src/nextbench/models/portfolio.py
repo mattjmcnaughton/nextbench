@@ -1,6 +1,7 @@
 """Portfolio ownership and ordered content; identity is never an email address."""
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     ForeignKey,
@@ -17,8 +18,8 @@ from nextbench.db import metadata
 
 
 def timestamps():
-    return Column("created_at", Integer, nullable=False), Column(
-        "updated_at", Integer, nullable=False
+    return Column("created_at", BigInteger, nullable=False), Column(
+        "updated_at", BigInteger, nullable=False
     )
 
 
@@ -30,7 +31,7 @@ users = Table(
     Column("subject", Text, nullable=False),
     Column("email", Text),
     Column("display_name", Text),
-    Column("disabled_at", Integer),
+    Column("disabled_at", BigInteger),
     *timestamps(),
     UniqueConstraint("issuer", "subject"),
     CheckConstraint("length(issuer)>0 AND length(subject)>0", name="identity"),
@@ -46,7 +47,7 @@ portfolios = Table(
         unique=True,
     ),
     Column("time_zone", Text, nullable=False, server_default="America/New_York"),
-    Column("revision", Integer, nullable=False, server_default="0"),
+    Column("revision", BigInteger, nullable=False, server_default="0"),
     *timestamps(),
     CheckConstraint("revision>=0", name="revision"),
 )
@@ -99,7 +100,7 @@ next_steps = Table(
     Column("project_id", String, nullable=False),
     Column("text", Text, nullable=False),
     Column("due_on", Text),
-    Column("completed_at", Integer),
+    Column("completed_at", BigInteger),
     Column("position", Integer, nullable=False),
     *timestamps(),
     ForeignKeyConstraint(
@@ -121,7 +122,7 @@ weekly_goals = Table(
     Column("project_id", String),
     Column("week_start_on", Text, nullable=False),
     Column("text", Text, nullable=False),
-    Column("completed_at", Integer),
+    Column("completed_at", BigInteger),
     Column("position", Integer, nullable=False),
     *timestamps(),
     ForeignKeyConstraint(

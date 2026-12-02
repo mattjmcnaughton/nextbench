@@ -26,6 +26,8 @@ class Input(BaseModel):
     @field_validator("*", mode="before")
     @classmethod
     def reject_blank(cls, value, info):
+        if isinstance(value, str) and "\x00" in value:
+            raise ValueError("Text must not contain NUL characters")
         if info.field_name in {"name", "text"} and isinstance(value, str):
             if not value.strip():
                 raise ValueError("Text must not be blank")

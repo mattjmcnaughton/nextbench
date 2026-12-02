@@ -1,4 +1,4 @@
-"""Authentication against the public app with real, file-backed SQLite."""
+"""Authentication against the public app with a real database."""
 
 import asyncio
 import json
@@ -14,7 +14,7 @@ from jwt.algorithms import RSAAlgorithm
 
 from nextbench.app import create_app
 from nextbench.config import Settings
-from nextbench.db import metadata, write_transaction
+from nextbench.db import write_transaction
 from nextbench.models import auth as m
 from nextbench.models.portfolio import portfolios, projects, users
 from nextbench.repositories import auth as repo
@@ -23,20 +23,18 @@ from nextbench.services import browser_auth
 
 
 @pytest_asyncio.fixture
-async def auth_app(tmp_path):
+async def auth_app(database_url):
     settings = Settings(
         environment="test",
         demo_mode=True,
         base_url="http://testserver",
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite'}",
+        database_url=database_url,
         csrf_secret="test-csrf-secret",
         auth0_issuer="https://id.example/",
         auth0_client_id="nextbench",
         allowed_emails="person@example.test",
     )
     app = create_app(settings=settings)
-    async with app.state.engine.begin() as connection:
-        await connection.run_sync(metadata.create_all)
 
     @app.get("/auth-test/read")
     async def read(request: Request):

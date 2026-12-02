@@ -1,12 +1,12 @@
 """Persisted authentication state; secret credentials are stored only as digests."""
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
-    Integer,
     String,
     Table,
     Text,
@@ -34,9 +34,9 @@ browser_sessions = Table(
     Column("id", String, primary_key=True),
     Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
     Column("token_digest", String, unique=True, nullable=False),
-    Column("created_at", Integer, nullable=False),
-    Column("expires_at", Integer, nullable=False),
-    Column("revoked_at", Integer),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Column("revoked_at", BigInteger),
 )
 login_transactions = Table(
     "login_transactions",
@@ -47,8 +47,8 @@ login_transactions = Table(
     Column("nonce", String, nullable=False),
     Column("pkce_verifier", String, nullable=False),
     Column("return_path", Text, nullable=False, server_default="/"),
-    Column("created_at", Integer, nullable=False),
-    Column("expires_at", Integer, nullable=False),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
 )
 api_keys = Table(
     "api_keys",
@@ -58,9 +58,9 @@ api_keys = Table(
     Column("name", Text, nullable=False),
     Column("scope", Text, nullable=False),
     Column("token_digest", String, unique=True, nullable=False),
-    Column("created_at", Integer, nullable=False),
-    Column("expires_at", Integer),
-    Column("revoked_at", Integer),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger),
+    Column("revoked_at", BigInteger),
 )
 oauth_clients = Table(
     "oauth_clients",
@@ -68,8 +68,8 @@ oauth_clients = Table(
     Column("id", String, primary_key=True),
     Column("client_name", Text, nullable=False),
     Column("redirect_uris", Text, nullable=False),
-    Column("created_at", Integer, nullable=False),
-    Column("revoked_at", Integer),
+    Column("created_at", BigInteger, nullable=False),
+    Column("revoked_at", BigInteger),
 )
 oauth_requests = Table(
     "oauth_requests",
@@ -90,9 +90,9 @@ oauth_requests = Table(
     Column("resource", Text, nullable=False),
     Column("scope", Text, nullable=False),
     Column("code_challenge", Text, nullable=False),
-    Column("created_at", Integer, nullable=False),
-    Column("expires_at", Integer, nullable=False),
-    Column("consumed_at", Integer),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Column("consumed_at", BigInteger),
 )
 oauth_connections = Table(
     "oauth_connections",
@@ -104,11 +104,11 @@ oauth_connections = Table(
     Column("resource", Text, nullable=False),
     Column("scope", Text, nullable=False),
     Column("access_digest", String, unique=True, nullable=False),
-    Column("access_expires_at", Integer, nullable=False),
-    Column("refresh_expires_at", Integer),
-    Column("absolute_expires_at", Integer, nullable=False),
+    Column("access_expires_at", BigInteger, nullable=False),
+    Column("refresh_expires_at", BigInteger),
+    Column("absolute_expires_at", BigInteger, nullable=False),
     *timestamps(),
-    Column("revoked_at", Integer),
+    Column("revoked_at", BigInteger),
     UniqueConstraint("user_id", "portfolio_id", "id"),
 )
 oauth_codes = Table(
@@ -123,9 +123,9 @@ oauth_codes = Table(
     Column("scope", Text, nullable=False),
     Column("code_digest", String, unique=True, nullable=False),
     Column("code_challenge", Text, nullable=False),
-    Column("created_at", Integer, nullable=False),
-    Column("expires_at", Integer, nullable=False),
-    Column("used_at", Integer),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Column("used_at", BigInteger),
     Column("connection_id", String),
     ForeignKeyConstraint(
         ["user_id", "portfolio_id", "connection_id"],
@@ -146,15 +146,16 @@ oauth_refresh_tokens = Table(
         nullable=False,
     ),
     Column("token_digest", String, unique=True, nullable=False),
-    Column("issued_at", Integer, nullable=False),
-    Column("expires_at", Integer, nullable=False),
-    Column("used_at", Integer),
+    Column("issued_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Column("used_at", BigInteger),
 )
 Index(
     "ix_refresh_current",
     oauth_refresh_tokens.c.connection_id,
     unique=True,
     sqlite_where=oauth_refresh_tokens.c.used_at.is_(None),
+    postgresql_where=oauth_refresh_tokens.c.used_at.is_(None),
 )
 for table in (browser_sessions, api_keys, oauth_connections, oauth_codes):
     Index(f"ix_{table.name}_user_created", table.c.user_id, table.c.created_at)
@@ -225,11 +226,16 @@ oauth_requests.append_constraint(
 api_keys.append_constraint(
     CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length")
 )
-oauth_clients.append_constraint(
-    CheckConstraint(
-        "length(client_name) BETWEEN 1 AND 80 AND length(redirect_uris) <= 22000 "
-        "AND json_valid(redirect_uris) AND json_type(redirect_uris) = 'array' "
-        "AND json_array_length(redirect_uris) BETWEEN 1 AND 10",
-        name="metadata_shape",
+REDIRECT_URIS_SHAPE = {
+    "sqlite": "length(client_name) BETWEEN 1 AND 80 AND length(redirect_uris) <= 22000 "
+    "AND json_valid(redirect_uris) AND json_type(redirect_uris) = 'array' "
+    "AND json_array_length(redirect_uris) BETWEEN 1 AND 10",
+    # CASE orders evaluation, so invalid JSON fails the check instead of the cast.
+    "postgresql": "length(client_name) BETWEEN 1 AND 80 "
+    "AND length(redirect_uris) <= 22000 AND CASE WHEN redirect_uris IS JSON ARRAY "
+    "THEN json_array_length(redirect_uris::json) BETWEEN 1 AND 10 ELSE false END",
+}
+for dialect, condition in REDIRECT_URIS_SHAPE.items():
+    oauth_clients.append_constraint(
+        CheckConstraint(condition, name="metadata_shape").ddl_if(dialect=dialect)
     )
-)

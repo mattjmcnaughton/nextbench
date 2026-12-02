@@ -15,15 +15,14 @@ COPY src ./src
 RUN uv sync --no-dev --frozen
 
 FROM python:3.12.12-slim-bookworm AS production
-RUN groupadd --gid 1000 app && useradd --uid 1000 --gid 1000 --create-home app \
-    && mkdir /data && chown app:app /data
+RUN groupadd --gid 1000 app && useradd --uid 1000 --gid 1000 --create-home app
 WORKDIR /app
 COPY --from=dependencies --chown=app:app /app /app
 COPY --from=frontend --chown=app:app /frontend/dist /app/src/nextbench/web/frontend/dist
 COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app alembic ./alembic
-ENV PATH="/app/.venv/bin:$PATH" NEXTBENCH_ENVIRONMENT=production \
-    NEXTBENCH_DATABASE_URL=sqlite+aiosqlite:////data/nextbench.db
+# NEXTBENCH_DATABASE_URL (Postgres) is runtime configuration, never baked in.
+ENV PATH="/app/.venv/bin:$PATH" NEXTBENCH_ENVIRONMENT=production
 USER app
 EXPOSE 8000
 # Run `alembic upgrade head` as an explicit operator step before accepting traffic.

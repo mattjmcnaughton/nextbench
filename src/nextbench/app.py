@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, InterfaceError, InternalError, OperationalError
 from starlette.routing import Route
 
 from nextbench.config import Settings
@@ -52,8 +52,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Validation errors must not echo keys, codes or private content.
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
-    @app.exception_handler(OperationalError)
-    async def database_error(_request: Request, _exc: OperationalError):
+    @app.exception_handler(OSError)
+    @app.exception_handler(DBAPIError)
+    async def database_error(_request: Request, exc: Exception):
+        if isinstance(exc, DBAPIError):
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+            if sqlstate == "22021":
+                # Postgres text cannot hold NUL; refuse the input, never a 500.
+                return JSONResponse({"detail": "Invalid request"}, status_code=400)
+            unavailable = (
+                isinstance(exc, (OperationalError, InterfaceError, InternalError))
+                or exc.connection_invalidated
+                or sqlstate == "55P03"  # write lock wait exceeded lock_timeout
+            )
+            if not unavailable:
+                raise exc
         return JSONResponse(
             {"detail": "Database temporarily unavailable; reload before retrying"},
             status_code=503,

@@ -1,9 +1,9 @@
 # Nextbench
 
 A private, ordered portfolio of software projects, next steps, and weekly goals.
-Seven stages provide context, not a ranking. React + FastAPI, SQLite initially,
-Auth0 browser sign-in, scoped API keys, and an app-issued OAuth MCP server.
-No Neon, Logfire, OpenRouter, arbitrary SQL, or shared portfolios.
+Seven stages provide context, not a ranking. React + FastAPI, Postgres (Neon) in
+production and SQLite locally, Auth0 browser sign-in, scoped API keys, and an
+app-issued OAuth MCP server. No Logfire, OpenRouter, arbitrary SQL, or shared portfolios.
 
 ## Local setup
 
@@ -43,15 +43,16 @@ just gate-expensive
 pnpm --dir src/nextbench/web/frontend build
 ```
 
-The backend transport tests use file-backed SQLite and the real MCP SDK transport.
+The backend tests use file-backed SQLite by default, or Postgres when
+`NEXTBENCH_TEST_DATABASE_URL` is set, and the real MCP SDK transport.
 Frontend tests exercise state and HTTP contracts with mocked HTTP; real browser
 verification is separate. No live external authentication test runs automatically.
 
 See [architecture and operations](docs/architecture.md),
 [API and MCP](docs/api.md), and [development](docs/development.md).
 The Dockerfile is a local build artifact, not deployment authorization. Production
-requires HTTPS, configured Auth0 admission, a durable local SQLite volume, explicit
-migrations and backups. Nothing creates or changes an Auth0 tenant automatically.
+requires HTTPS, configured Auth0 admission, Postgres (Neon), explicit migrations
+and provider restore history. Nothing creates or changes an Auth0 tenant automatically.
 
 ## License
 

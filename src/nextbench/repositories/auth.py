@@ -15,7 +15,10 @@ async def one(connection, table, **filters):
 
 
 async def rows(connection, table, **filters):
-    result = await connection.execute(select(table).filter_by(**filters))
+    # Postgres has no implicit insertion order; keep listings stable.
+    order = [table.c.created_at] if "created_at" in table.c else []
+    query = select(table).filter_by(**filters).order_by(*order, table.c.id)
+    result = await connection.execute(query)
     return result.mappings().all()
 
 

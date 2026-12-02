@@ -13,7 +13,7 @@ actual secrets through environment/secret management, never tracked source:
 | Variable | Purpose |
 | --- | --- |
 | ENVIRONMENT | local, test or production |
-| DATABASE_URL | `sqlite+aiosqlite:///./nextbench.db` or an absolute durable path |
+| DATABASE_URL | `sqlite+aiosqlite:///./nextbench.db` locally; `postgresql+asyncpg://…?ssl=verify-full` on Neon (set `PGSSLROOTCERT` to a CA bundle) |
 | BASE_URL | Exact public browser origin; also OAuth issuer and MCP resource base |
 | AUTH0_ISSUER | Auth0 tenant HTTPS issuer including trailing slash |
 | AUTH0_CLIENT_ID / AUTH0_CLIENT_SECRET | Confidential regular-web-app OIDC credentials |
@@ -34,7 +34,17 @@ built frontend. In an orb, persistent processes must use Amp supervised services
 ## Verification
 
 `just gate-expensive` runs formatting, lint, type checks, frontend/unit tests,
-SQLite integration and ASGI/MCP transport tests. `pnpm --dir
+integration and ASGI/MCP transport tests on SQLite. To run the database tests on
+Postgres, as the CI `postgres` job does, point `NEXTBENCH_TEST_DATABASE_URL` at a
+server whose user can create databases; each test gets a fresh database that is
+dropped afterwards:
+
+```sh
+NEXTBENCH_TEST_DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5432/postgres \
+  uv run pytest tests/unit tests/integration tests/e2e
+```
+
+`pnpm --dir
 src/nextbench/web/frontend build` includes route generation before TypeScript.
 Generated routes/build artifacts are excluded from lint. `just test-external`
 is an optional extension point: no live external-service tests are included.
@@ -47,8 +57,8 @@ updates must preserve seven-day minimum release age and review install scripts.
 ## Local container verification (not deployment)
 
 `docker build -t nextbench:local .` builds pinned frontend/backend stages.
-The final image runs as UID 1000 with one worker and a `/data` SQLite path.
-Provide a durable writable `/data` mount and authentication settings, run
-`alembic upgrade head` explicitly, then start the image. Migrations are not an
+The final image runs as UID 1000 with one worker. Provide a Postgres
+`NEXTBENCH_DATABASE_URL` and authentication settings, run `alembic upgrade head`
+explicitly with the migration-owner credential, then start the image. Migrations are not an
 automatic startup side effect. Access logging is disabled to avoid logging OAuth
-query secrets. See architecture.md for backup, isolated restore and cleanup.
+query secrets. See architecture.md for restore and cleanup.

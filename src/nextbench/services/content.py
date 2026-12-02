@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import delete, insert, select, update
 
-from nextbench.db import write_transaction
+from nextbench.db import read_transaction, write_transaction
 from nextbench.dtos.content import COMMANDS, Backup
 from nextbench.models.portfolio import next_steps, portfolios, projects, weekly_goals
 from nextbench.repositories.content import (
@@ -145,9 +145,8 @@ async def authorize(connection, actor, scope):
 
 
 async def read(engine, actor):
-    async with engine.connect() as connection:
-        # A read transaction gives one coherent revision/content snapshot.
-        await connection.exec_driver_sql("BEGIN")
+    # A read transaction gives one coherent revision/content snapshot.
+    async with read_transaction(engine) as connection:
         await authorize(connection, actor, "portfolio:read")
         return await snapshot(connection, actor.portfolio_id)
 

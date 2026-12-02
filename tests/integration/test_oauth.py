@@ -1,7 +1,6 @@
 """Public HTTP OAuth lifecycle, binding, races and metadata SSRF defenses."""
 
 import asyncio
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -184,9 +183,7 @@ async def test_discovery_refresh_oldest_replay_and_mcp_only(auth_app):
         )
     # Spent tokens may expire before their family: cleanup must retain their
     # digests so even the oldest stolen refresh token still revokes descendants.
-    path = app.state.engine.url.database
-    assert path is not None
-    cleanup_database(Path(path), current=now() + 31 * 86_400_000)
+    await cleanup_database(app.state.engine, current=now() + 31 * 86_400_000)
     replay = await client.post(
         "/oauth/token",
         data={
@@ -226,9 +223,7 @@ async def test_cleanup_keeps_recent_unused_codes_for_consent_limit(auth_app):
     client_id = await register(client)
     for _ in range(10):
         await approved_code(client, headers, client_id=client_id)
-    path = app.state.engine.url.database
-    assert path is not None
-    cleanup_database(Path(path), current=now() + 600_000)
+    await cleanup_database(app.state.engine, current=now() + 600_000)
     _, identifier = await consent(client, headers, client_id=client_id)
     response = await client.post(
         "/oauth/consent",
@@ -237,7 +232,7 @@ async def test_cleanup_keeps_recent_unused_codes_for_consent_limit(auth_app):
     )
     assert response.status_code == 503
     assert response.json()["error"] == "temporarily_unavailable"
-    cleanup_database(Path(path), current=now() + 7_200_000)
+    await cleanup_database(app.state.engine, current=now() + 7_200_000)
     async with app.state.engine.connect() as connection:
         assert await repo.rows(connection, m.oauth_codes) == []
 

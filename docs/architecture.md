@@ -28,8 +28,8 @@ originals. ISO dates are calendar values; completion/audit times are epoch
 milliseconds. The portfolio IANA timezone (initially America/New_York) determines
 the current week, not the browser/server timezone.
 
-All mutations take an expected portfolio revision. `BEGIN IMMEDIATE` serializes
-SQLite writes; revision comparison and increment happen inside the transaction.
+All mutations take an expected portfolio revision. `write_transaction` serializes
+writes (`BEGIN IMMEDIATE` on SQLite, an advisory lock on Postgres); revision comparison and increment happen inside the transaction.
 HTTP missing If-Match is 428, stale is 412. No silent retry or draft reset.
 Import validates the entire bounded document, presents a digest/summary/revision,
 and atomically replaces content only on explicit confirmation. It generates fresh
@@ -59,37 +59,84 @@ the same per-operation scopes. Reads require read; writes require write; delete
 requires write + delete; import requires read + write + delete + import. A
 write-only credential receives only revision metadata, not private snapshots.
 
-## SQLite operation
+## Database operation
 
-Run one app worker on one host with a durable local filesystem, not NFS. Every
-application connection enables foreign keys, WAL, synchronous FULL and a 5-second
-busy timeout. Migrate explicitly before traffic. In-memory abuse limits are
-bounded and reset on restart; the trusted socket IP, not arbitrary X-Forwarded-For,
-is used. A reverse proxy needs its own limits before scaling beyond this model.
-Consent approvals additionally have a persisted per-user hourly cap.
+Production runs on Postgres (Neon) through asyncpg; SQLite (aiosqlite) remains the
+local default. Both use the same `NEXTBENCH_DATABASE_URL` for the app and Alembic.
+Every write runs inside `db.write_transaction`, which admits one writer at a time:
+`BEGIN IMMEDIATE` on SQLite, a transaction-scoped `pg_advisory_xact_lock` on
+Postgres. Revision compare-and-increment, single-use codes, refresh rotation and
+first-login provisioning rely on that serialization rather than row locks. Reads
+that need one snapshot use `read_transaction` (REPEATABLE READ on Postgres).
+SQLite connections enable foreign keys, WAL, synchronous FULL and a 5-second busy
+timeout; engines use `pool_pre_ping` because Neon closes idle connections.
 
-Use SQLite's online backup API, not a copy of only the main file while WAL is live:
+Run one app worker. Migrate explicitly before traffic with the migration-owner
+credential, never from the running app. In-memory abuse limits are bounded and
+reset on restart; the trusted socket IP, not arbitrary X-Forwarded-For, is used. A
+reverse proxy needs its own limits before scaling beyond this model. Consent
+approvals additionally have a persisted per-user hourly cap.
 
-```sh
-uv run python -m nextbench.operations backup nextbench.db backup-2026-12-01.db
-uv run python -m nextbench.operations restore backup-2026-12-01.db isolated-restore.db
-uv run python -m nextbench.operations cleanup nextbench.db
+### Database roles
+
+`nextbench_owner` owns database `nextbench` and runs migrations from an orb; it
+never reaches the runtime. `nextbench_app` is the runtime login: no superuser,
+create-role, create-db or bypass-RLS rights, no role memberships, and no `CREATE`
+on `public`. Create it with SQL as the owner (a console-created Neon role joins
+`neon_superuser`), and set default privileges so tables created by later
+migrations are usable without a manual grant:
+
+```sql
+CREATE ROLE nextbench_app LOGIN PASSWORD '...' NOINHERIT;
+REVOKE ALL ON DATABASE nextbench FROM PUBLIC;
+GRANT CONNECT ON DATABASE nextbench TO nextbench_app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO nextbench_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE nextbench_owner IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nextbench_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE nextbench_owner IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO nextbench_app;
 ```
 
-Copies refuse overwrite, use mode 0600, and pass integrity/foreign-key checks.
-Treat backups as sensitive: encrypt before off-host storage and never serve them.
-Restore into an isolated path while offline, then switch the configured database
-only after verification. Restore removes all sessions, keys and OAuth grants so
-old revoked credentials cannot resurrect. Content JSON export is not a database
-disaster-recovery backup. Cleanup retains spent-code/refresh digests for the
-entire live family so expiration cannot erase replay detection. No cron schedule
-or retention storage is provisioned automatically.
+The app needs only those rights: `/readyz` reads `alembic_version`, and
+`pg_advisory_xact_lock` is available to every role. Run migrations with
+`NEXTBENCH_ENVIRONMENT` unset, so they need no Auth0 configuration:
+
+```sh
+PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt \
+NEXTBENCH_DATABASE_URL="<owner postgresql+asyncpg URL with ?ssl=verify-full>" \
+uv run alembic upgrade head
+```
+
+The initial migration was edited for Postgres before its first deployment. A local
+SQLite database created from an earlier checkout no longer matches it; delete it and
+run `alembic upgrade head` again.
+
+### Restore
+
+Operational backups are the provider's restore history (Neon point-in-time
+restore). Content JSON export is not a disaster-recovery backup. A Neon restore
+happens in place and the app reconnects, so stop the app first, restore, then remove
+every session, API key and OAuth grant before starting it again, so an older
+recovery point cannot resurrect revoked credentials:
+
+```sh
+uv run python -m nextbench.operations invalidate-credentials --yes
+uv run python -m nextbench.operations cleanup
+```
+
+Both use `NEXTBENCH_DATABASE_URL` and print the target host and database.
+Invalidation refuses to run without `--yes`. Users then sign in again and recreate
+API keys and MCP connections. Cleanup retains spent-code/refresh digests for the
+entire live family so expiration cannot erase replay detection. No cron
+schedule is provisioned automatically.
 
 ## Validation boundaries
 
-Automated integration and transport checks exercise real file-backed SQLite,
+Automated integration and transport checks exercise a real database (SQLite by
+default, Postgres when `NEXTBENCH_TEST_DATABASE_URL` is set, as in CI),
 Auth0 protocol doubles, OAuth lifecycle/replay, scopes, owner isolation, concurrent
 revisions and rollback. They are not a live Auth0 tenant login or a Codex/Claude
 interoperability certification. Before deployment, verify real HTTPS callbacks,
-external clients, reverse-proxy limits, encrypted off-host backups/restore drill,
-and the proposed single-host operational model with the owner.
+external clients, reverse-proxy limits, a Neon restore drill,
+and the proposed single-worker operational model with the owner.
