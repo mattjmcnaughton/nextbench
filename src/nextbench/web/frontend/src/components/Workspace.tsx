@@ -93,9 +93,7 @@ export function Workspace() {
 function Brand() {
   return (
     <div className="brand">
-      <span className="logo" aria-hidden="true">
-        ✳
-      </span>
+      <img className="logo" src="/nextbench.svg" alt="" />
       <strong>Nextbench</strong>
       <span className="brand-divider">/</span>
       <span>Workspace</span>
