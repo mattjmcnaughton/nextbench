@@ -1,0 +1,13 @@
+minimumReleaseAge: 10080
+strictDepBuilds: true
+# esbuild's install verifies/downloads its platform binary; no other scripts are needed.
+allowBuilds:
+  esbuild: true
+  '@biomejs/biome': false
+  msw: false
+# pnpm 10.23 uses the older lists; keep these in sync with the reviewed map.
+onlyBuiltDependencies:
+  - esbuild
+ignoredBuiltDependencies:
+  - '@biomejs/biome'
+  - msw
