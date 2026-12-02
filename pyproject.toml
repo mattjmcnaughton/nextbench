@@ -55,3 +55,11 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
     "external: tests that hit external services",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nextbench"]
+exclude = ["src/nextbench/web/frontend/**", "**/node_modules/**", "**/*.tsbuildinfo"]
+
+[tool.hatch.build]
+artifacts = ["src/nextbench/web/frontend/dist/**"]
+exclude = ["**/node_modules/**", "**/*.tsbuildinfo"]

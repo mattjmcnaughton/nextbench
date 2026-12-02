@@ -1,0 +1,22 @@
+# Amp Box deployment (docs/architecture.md). Migrations run separately from an orb
+# with the owner credential; this service only receives the restricted runtime
+# NEXTBENCH_DATABASE_URL. Secrets live on the deployment, never here:
+# NEXTBENCH_DATABASE_URL, NEXTBENCH_AUTH0_CLIENT_ID, NEXTBENCH_AUTH0_CLIENT_SECRET,
+# NEXTBENCH_ALLOWED_EMAILS (comma-separated), NEXTBENCH_CSRF_SECRET.
+build: bash scripts/box-build.sh
+source: false
+artifacts: [box-release]
+services:
+  web:
+    cwd: box-release
+    env:
+      PYTHONPATH: site
+      PYTHONNOUSERSITE: "1"
+      PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+      NEXTBENCH_ENVIRONMENT: production
+      NEXTBENCH_BASE_URL: https://nextbench.mattjmcnaughton.com
+      NEXTBENCH_AUTH0_ISSUER: https://dev-evqkptxpc4td3ce4.us.auth0.com/
+      NEXTBENCH_LOG_FORMAT: json
+    command: >-
+      python/bin/python3 -m uvicorn nextbench.app:app --host 0.0.0.0 --port $PORT
+      --workers 1 --proxy-headers --no-access-log --timeout-graceful-shutdown 30
