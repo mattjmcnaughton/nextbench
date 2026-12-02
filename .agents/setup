@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+if [[ "$(uv --version | awk '{print $2}')" != "0.12.9" ]]; then
+  uv tool install uv==0.12.9 --force
+fi
+if ! command -v just >/dev/null || [[ "$(just --version)" != "just 1.46.0" ]]; then
+  uv tool install rust-just==1.46.0
+fi
+tools="$HOME/.local/share/nextbench-tools"
+if [[ ! -x "$tools/node_modules/.bin/node" ]] || [[ "$($tools/node_modules/.bin/node --version)" != "v22.21.1" ]] || [[ ! -x "$tools/node_modules/.bin/pnpm" ]] || [[ "$($tools/node_modules/.bin/pnpm --version)" != "10.23.0" ]]; then
+  npm install --prefix "$tools" --no-audit --no-fund node@22.21.1 pnpm@10.23.0
+fi
+export PATH="$tools/node_modules/.bin:$PATH"
+# The same pinned toolchain must be visible to later non-interactive login shells.
+marker='# Nextbench pinned Node toolchain'
+if ! grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+  printf '\n%s\nexport PATH="$HOME/.local/share/nextbench-tools/node_modules/.bin:$PATH"\n' "$marker" >> "$HOME/.bash_profile"
+fi
+uv python install 3.12.12
+uv sync --dev --frozen
+pnpm --dir src/nextbench/web/frontend install --frozen-lockfile
+# Never create credentials, seed owner data, or start servers during setup.

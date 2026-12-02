@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.12.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.23.0'
+      - run: uv python install 3.12.12 && uv sync --dev --frozen
+      - run: pnpm --dir src/nextbench/web/frontend install --frozen-lockfile
+      - run: uv run ruff format --check src tests alembic && uv run ruff check src tests alembic
+      - run: uv run ty check
+      - run: pnpm --dir src/nextbench/web/frontend fmt && pnpm --dir src/nextbench/web/frontend lint
+      - run: pnpm --dir src/nextbench/web/frontend typecheck && pnpm --dir src/nextbench/web/frontend test
+      - run: pnpm --dir src/nextbench/web/frontend build
+      - run: uv run pytest tests/unit tests/integration tests/e2e
+      - run: docker build -t nextbench:ci .
