@@ -104,6 +104,14 @@ dev-be:
 dev-fe:
     cd {{fe_dir}} && pnpm run dev
 
+# Start Storybook (design mockups, no backend needed) on http://localhost:6006
+storybook-fe:
+    cd {{fe_dir}} && pnpm run storybook
+
+# Build static Storybook into the frontend's storybook-static/
+build-storybook-fe:
+    cd {{fe_dir}} && pnpm run build-storybook
+
 # Start both dev servers
 dev:
     #!/usr/bin/env bash

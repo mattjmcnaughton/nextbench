@@ -1,5 +1,6 @@
 node_modules/
 dist/
+storybook-static/
 .tanstack/
 src/routeTree.gen.ts
 *.tsbuildinfo

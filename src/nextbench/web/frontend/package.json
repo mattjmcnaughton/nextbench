@@ -15,7 +15,9 @@
     "lint": "biome check .",
     "lint-fix": "biome check --write .",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "storybook": "storybook dev --port 6006 --no-open",
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "react": "^19.0",
@@ -40,6 +42,8 @@
     "jsdom": "^26.0",
     "@playwright/test": "^1.49",
     "msw": "^2.7",
+    "storybook": "^10.6.9",
+    "@storybook/react-vite": "^10.6.9",
     "tailwindcss": "^3.4",
     "postcss": "^8.4",
     "autoprefixer": "^10.4"

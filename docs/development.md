@@ -32,6 +32,13 @@ For hot reload, run `just dev-be` and `just dev-fe`. Vite proxies `/api` and
 origin in this mode. For OAuth/MCP integration and video use the single-origin
 built frontend. In an orb, persistent processes must use Amp supervised services.
 
+## Storybook
+
+`just storybook-fe` serves Storybook on port 6006 and `just build-storybook-fe`
+builds it into `src/nextbench/web/frontend/storybook-static/` (ignored). Stories
+live beside their code as `*.stories.tsx`; design mockups that are not wired to
+the app live under `src/stories/` and use synthetic data only.
+
 ## Verification
 
 `just gate-expensive` runs formatting, lint, type checks, frontend/unit tests,

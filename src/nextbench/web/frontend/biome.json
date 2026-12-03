@@ -16,6 +16,13 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", "src/routeTree.gen.ts", "pnpm-lock.yaml", ".tanstack"]
+    "ignore": [
+      "node_modules",
+      "dist",
+      "storybook-static",
+      "src/routeTree.gen.ts",
+      "pnpm-lock.yaml",
+      ".tanstack"
+    ]
   }
 }

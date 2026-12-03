@@ -20,5 +20,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "tests/setup.ts"]
+  "include": ["src", ".storybook", "tests/setup.ts"]
 }
