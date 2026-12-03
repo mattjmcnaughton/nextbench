@@ -1,7 +1,5 @@
 """Public profile over HTTP: anonymous reads, one 404, browser-only settings."""
 
-from fastapi.testclient import TestClient
-
 from tests.e2e.test_http_mcp import client, key  # noqa: F401
 
 
@@ -61,8 +59,13 @@ def test_anonymous_reads_and_browser_only_settings(client):  # noqa: F811
         == 403
     )
 
-    visitor = TestClient(client.app)  # no cookies; lifespan already running
-    page = visitor.get("/api/public/Demo-Owner")
+    # Owner cookies never widen a public read.
+    assert client.get(f"/api/public/demo-owner/projects/{shown}").status_code == 404
+
+    # Visit anonymously on the same client (and event loop) with no cookies.
+    owner_cookies = dict(client.cookies)
+    client.cookies.clear()
+    page = client.get("/api/public/Demo-Owner")
     assert page.status_code == 200
     assert page.headers["cache-control"] == "no-store"
     assert page.headers["x-robots-tag"] == "noindex"
@@ -70,7 +73,7 @@ def test_anonymous_reads_and_browser_only_settings(client):  # noqa: F811
     assert "NOTES-CANARY" not in page.text
     assert [p["visibility"] for p in page.json()["projects"]] == ["summary"]
     missing = [
-        visitor.get(path)
+        client.get(path)
         for path in [
             f"/api/public/demo-owner/projects/{shown}",  # Summary, not Full
             "/api/public/nobody-here",
@@ -81,8 +84,8 @@ def test_anonymous_reads_and_browser_only_settings(client):  # noqa: F811
     assert {(r.status_code, r.text) for r in missing} == {
         (404, '{"detail":"Not found"}')
     }
-    # Owner cookies never widen a public read.
-    assert client.get(f"/api/public/demo-owner/projects/{shown}").status_code == 404
 
-    client.put("/api/profile", json={"profile_public": False})
-    assert visitor.get("/api/public/demo-owner").status_code == 404
+    client.cookies.update(owner_cookies)
+    assert client.put("/api/profile", json={"profile_public": False}).status_code == 200
+    client.cookies.clear()
+    assert client.get("/api/public/demo-owner").status_code == 404
