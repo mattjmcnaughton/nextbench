@@ -15,7 +15,9 @@ Alembic migration is tracked. No normal app request creates the schema.
 ## Ownership, dates, order and concurrency
 
 Identity is unique issuer + subject, never email. Auth0 verifies identity;
-verified-email allowlisting separately grants admission. Each user owns one
+verified-email allowlisting separately grants admission. Anyone signed out may
+leave an email on the homepage (`access_requests`); it is outside every
+portfolio, is listed only by the operator CLI and never admits anyone. Each user owns one
 portfolio; all content queries and foreign-key relations enforce that boundary.
 Shared portfolios and membership are deferred, not silently modeled as personas.
 

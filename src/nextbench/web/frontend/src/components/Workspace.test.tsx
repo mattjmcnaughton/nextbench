@@ -103,10 +103,8 @@ describe("portfolio behavior", () => {
         ),
       );
       mount();
-      expect(await screen.findByRole("link", { name: "Sign in with Auth0" })).toHaveAttribute(
-        "href",
-        "/auth/login",
-      );
+      for (const link of await screen.findAllByRole("link", { name: "Sign in" }))
+        expect(link).toHaveAttribute("href", "/auth/login");
       await waitFor(() =>
         expect(fetch).toHaveBeenCalledWith(
           "/api/config",

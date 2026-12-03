@@ -300,16 +300,75 @@ async def test_oidc_callback_verifies_claims_and_consumes_once(
     ).status_code == 401
     response = await client.get("/auth/callback", params=callback)
     assert response.status_code == (
-        303 if bad_claim is None else 403 if bad_claim == "email_verified" else 401
+        303 if bad_claim in {None, "email_verified"} else 401
     )
     if bad_claim is None:
         assert response.headers["location"] == "/oauth/authorize?state=original"
         assert (await client.get("/api/me")).status_code == 200
     else:
+        if bad_claim == "email_verified":
+            # A person who is not admitted is offered the access request form.
+            assert response.headers["location"] == "/?refused=not_invited"
+            assert (await client.get("/api/me")).status_code == 401
         async with app.state.engine.connect() as connection:
             assert await repo.rows(connection, users) == []
     assert (await client.get("/auth/callback", params=callback)).status_code == 401
     assert provider.token_requests == 1
+
+
+async def test_access_requests_store_each_email_once_without_sign_in(auth_app):
+    app, client = auth_app
+    origin = {"Origin": "http://testserver"}
+
+    async def ask(body, headers=origin):
+        return await client.post("/api/access-requests", json=body, headers=headers)
+
+    async def stored():
+        async with app.state.engine.connect() as connection:
+            return sorted(
+                r["email"] for r in await repo.rows(connection, m.access_requests)
+            )
+
+    # Trimmed, lowercased, kept once; the answer is the same either way.
+    first = await ask({"email": "  Visitor@Example.TEST "})
+    assert first.status_code == 202 and first.json() == {"requested": True}
+    # An admitted email gets the same answer, so the form reveals nothing.
+    for email in ("visitor@example.test", "person@example.test"):
+        again = await ask({"email": email})
+        assert again.status_code == 202 and again.json() == first.json()
+    assert await stored() == ["person@example.test", "visitor@example.test"]
+
+    # The hidden field traps bots: same answer, nothing stored.
+    trapped = await ask({"email": "bot@example.test", "website": "spam"})
+    assert trapped.status_code == 202 and trapped.json() == first.json()
+    for bad in ("no-at-sign", "two@@x.test", ""):
+        assert (await ask({"email": bad})).status_code == 422
+    assert (await ask({"email": "x@example.test", "name": "x"})).status_code == 422
+    # Cross-site posts are refused.
+    assert (await ask({"email": "x@example.test"}, {})).status_code == 403
+    assert (
+        await ask({"email": "x@example.test"}, {"Origin": "https://evil.test"})
+    ).status_code == 403
+    assert await stored() == ["person@example.test", "visitor@example.test"]
+
+    # The per-address limit (10 a minute) applies to this one public write.
+    assert (await ask({"email": "x@example.test"})).status_code == 429
+
+    # Past the hourly cap across all visitors, a new email from another address
+    # is refused too; a request is never an admission.
+    app.state.settings.access_requests_per_hour = 2
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("192.0.2.7", 4000)),
+        base_url="http://testserver",
+    ) as other:
+        over = await other.post(
+            "/api/access-requests", json={"email": "late@example.test"}, headers=origin
+        )
+    assert over.status_code == 429
+    assert over.json()["detail"].startswith("Too many requests right now")
+    assert await stored() == ["person@example.test", "visitor@example.test"]
+    async with app.state.engine.connect() as connection:
+        assert await repo.rows(connection, users) == []
 
 
 async def test_ms_expiry_ownership_and_session_bound_csrf(auth_app, monkeypatch):

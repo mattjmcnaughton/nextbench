@@ -100,6 +100,80 @@ CATALOG = [
     ),
 ]
 
+# Two open steps and one finished step for each catalog project.
+STEPS = {
+    "Meridian": (
+        "Add weather context to the daily view",
+        "Compare one winter week with last year",
+        "Sketch the daily summary card",
+    ),
+    "Fieldnotes": (
+        "Rewrite the sync-conflict message",
+        "Test capture with airplane mode on",
+        "Run the offline sync exercise",
+    ),
+    "Canopy": (
+        "Finish the planting calendar",
+        "Invite three gardeners to try it",
+        "Fit the bed plan on a phone screen",
+    ),
+    "Tandem": (
+        "Run three pairing-session interviews",
+        "Draft the shared session checklist",
+        "Write down what the prototype will not do",
+    ),
+    "Waypoint": (
+        "Ship the saved-route workflow",
+        "Print a route to one page",
+        "Cut booking and live location from scope",
+    ),
+    "Paperkite": (
+        "Interview two people about home repairs",
+        "Compare a seasonal checklist with search",
+        "List the first ten repair records",
+    ),
+    "Benchkit": (
+        "Make the first test run after clone",
+        "Document the escape hatch",
+        "Pin the setup toolchain",
+    ),
+    "Lantern": (
+        "Tighten keyboard capture",
+        "Prompt for a reason when saving a link",
+        "Draft the weekly review screen",
+    ),
+    "Harbor": (
+        "Export the roster as CSV",
+        "Speed up the check-in search",
+        "Confirm attendance and notes are the whole scope",
+    ),
+    "Juniper": (
+        "Polish ingredient scaling",
+        "Test fractions and asymmetric quantities",
+        "Import five favorite recipes",
+    ),
+    "Smallhours": (
+        "Prototype a single-session timer",
+        "Pick three ambient sounds",
+        "Remove streaks from the design",
+    ),
+    "Northstar": (
+        "Draft the question-to-evidence flow",
+        "Collect ten recurring questions",
+        "Decide to start with links and notes",
+    ),
+    "Threadleaf": (
+        "Decide who maintains a listing",
+        "Talk to the community board",
+        "Write the one-paragraph pitch",
+    ),
+    "Tracebox": (
+        "Make the restore check one command",
+        "Add a failing-migration fixture",
+        "Guard against production databases",
+    ),
+}
+
 
 async def seed(settings):
     if not settings.demo_mode or settings.environment not in {"local", "test"}:
@@ -143,6 +217,7 @@ async def seed(settings):
         week = date.fromisoformat(state["current_week"])
         projects = []
         for index, (name, summary, direction, notes) in enumerate(CATALOG):
+            first, second, done = STEPS[name]
             projects.append(
                 {
                     "id": f"demo-{index}",
@@ -155,19 +230,19 @@ async def seed(settings):
                     "next_steps": [
                         {
                             "id": f"step-{index}-0",
-                            "text": "Write the smallest acceptance example",
+                            "text": first,
                             "due_on": (week + timedelta(days=3)).isoformat(),
                             "completed_at": None,
                         },
                         {
                             "id": f"step-{index}-1",
-                            "text": "Exercise the empty and interrupted states",
+                            "text": second,
                             "due_on": None,
                             "completed_at": None,
                         },
                         {
                             "id": f"step-{index}-2",
-                            "text": "Record the scope and open questions",
+                            "text": done,
                             "due_on": None,
                             "completed_at": now() - 86_400_000,
                         },

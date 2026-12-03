@@ -106,6 +106,7 @@ class HTTPBoundary:
             "/auth/login": 30,
             "/auth/callback": 60,
             "/auth/demo": 30,
+            "/api/access-requests": 10,
         }
         limit = limits.get(scope["path"])
         if scope["path"] == "/api/keys" and scope["method"] == "POST":

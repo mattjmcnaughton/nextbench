@@ -7,6 +7,7 @@ reachable migrated database. REST content lives under `/api`:
 | Method/path | Contract |
 | --- | --- |
 | GET /api/config | Public demo-mode flag only |
+| POST /api/access-requests | Public `{email, website}` from the homepage; 202 `{"requested": true}` |
 | GET /api/me | Browser identity and session-bound CSRF token |
 | GET /api/portfolio | Full owned snapshot and revision ETag |
 | GET /api/projects?q=&stage= | Filtered projects in full-list relative order |
@@ -34,10 +35,22 @@ Update commands take an entity id and a `fields` patch. Deletes require
 `confirm:true` and the preview's revision. Never send credentials/ownership in
 backup JSON. Request bodies and exported content are bounded.
 
+## Access requests
+
+`POST /api/access-requests` is the one write that needs no sign-in. It requires
+the exact Origin, lowercases the email, stores it once and always answers 202
+with the same body, so it never reveals whether an email was requested or
+admitted. A non-empty hidden `website` field is answered but not stored. It is
+limited to 10 per client address a minute and `ACCESS_REQUESTS_PER_HOUR` new
+requests an hour overall (429). It never admits anyone; admission is still
+`ALLOWED_EMAILS`.
+
 ## Browser-only credentials
 
 `GET /auth/login` starts Auth0 sign-in, `/auth/callback` completes it,
-`POST /auth/logout` revokes the current session. `/auth/demo` exists only as an
+`POST /auth/logout` revokes the current session. A verified identity that is not on
+the allowlist is redirected from the callback to `/?refused=not_invited`, which
+shows the access request form; nothing is provisioned. `/auth/demo` exists only as an
 explicit local/test feature and is unusable in production.
 
 `GET/POST /api/keys` lists/creates scoped keys; `PATCH/DELETE /api/keys/{id}`

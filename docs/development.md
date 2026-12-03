@@ -19,6 +19,7 @@ actual secrets through environment/secret management, never tracked source:
 | AUTH0_CLIENT_ID / AUTH0_CLIENT_SECRET | Confidential regular-web-app OIDC credentials |
 | ALLOWED_EMAILS | Comma-separated verified-email admission allowlist |
 | CSRF_SECRET | Strong random deployment secret |
+| ACCESS_REQUESTS_PER_HOUR | New homepage access requests stored per hour across all visitors (default 100) |
 | DEMO_MODE | false normally; production rejects true |
 
 Production rejects missing authentication configuration or a non-HTTPS base URL.

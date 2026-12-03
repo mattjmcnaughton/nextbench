@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     auth0_client_id: str = ""
     auth0_client_secret: SecretStr = SecretStr("")
     allowed_emails: str = ""
+    # New homepage access requests stored per hour, across all visitors.
+    access_requests_per_hour: int = 100
     csrf_secret: SecretStr = SecretStr("")
 
     model_config = {"env_prefix": "NEXTBENCH_", "env_file": ".env", "extra": "ignore"}

@@ -239,3 +239,16 @@ for dialect, condition in REDIRECT_URIS_SHAPE.items():
     oauth_clients.append_constraint(
         CheckConstraint(condition, name="metadata_shape").ddl_if(dialect=dialect)
     )
+
+# Emails left on the signed-out homepage. Not users and outside every portfolio:
+# admission is still the configured allowlist. The operator reads them with
+# `python -m nextbench.access_requests`.
+access_requests = Table(
+    "access_requests",
+    metadata,
+    Column("id", String, primary_key=True),
+    # Lowercased by the API; one row per address.
+    Column("email", String(320), unique=True, nullable=False),
+    Column("created_at", BigInteger, nullable=False),
+    Index("ix_access_requests_created", "created_at"),
+)

@@ -8,12 +8,16 @@ from uuid import uuid4
 import httpx
 import jwt
 from fastapi import HTTPException
+from sqlalchemy import func, select
 
 from nextbench.db import write_transaction
 from nextbench.models import auth as m
 from nextbench.models.portfolio import portfolios, users
 from nextbench.repositories import auth as repo
 from nextbench.security import digest, now, revalidate_actor, token
+
+# The callback sends a person refused here back to the homepage to request access.
+NOT_ADMITTED = "Identity not admitted"
 
 
 def pkce_challenge(verifier):
@@ -189,9 +193,9 @@ async def admit_identity(engine, settings, claims, *, demo=False):
         or claims.get("email")
         not in {e.strip() for e in settings.allowed_emails.split(",") if e.strip()}
     ):
-        raise HTTPException(403, "Identity not admitted")
+        raise HTTPException(403, NOT_ADMITTED)
     if not isinstance(claims.get("sub"), str) or not claims["sub"]:
-        raise HTTPException(403, "Identity not admitted")
+        raise HTTPException(403, NOT_ADMITTED)
     raw, current = token(), now()
     async with write_transaction(engine) as connection:
         user = await repo.one(
@@ -331,3 +335,35 @@ async def logout(engine, actor):
         await repo.change(
             connection, m.browser_sessions, actor.credential_id, revoked_at=now()
         )
+
+
+async def request_access(engine, settings, email):
+    """Keep one row per email. The answer never says whether it was already
+    requested or admitted, and the email is never logged."""
+    current = now()
+    async with write_transaction(engine) as connection:
+        recent = await connection.scalar(
+            select(func.count()).where(
+                m.access_requests.c.created_at > current - 3_600_000
+            )
+        )
+        if recent >= settings.access_requests_per_hour:
+            raise HTTPException(429, "Too many requests right now. Try again later.")
+        if not await repo.one(connection, m.access_requests, email=email):
+            await repo.add(
+                connection,
+                m.access_requests,
+                id=str(uuid4()),
+                email=email,
+                created_at=current,
+            )
+
+
+async def list_access_requests(engine):
+    async with engine.connect() as connection:
+        result = await connection.execute(
+            select(m.access_requests.c.email, m.access_requests.c.created_at).order_by(
+                m.access_requests.c.created_at, m.access_requests.c.email
+            )
+        )
+        return result.all()

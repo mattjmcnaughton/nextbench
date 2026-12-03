@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from nextbench.dtos.auth import KeyCreate, KeyName
+from nextbench.dtos.auth import AccessRequest, KeyCreate, KeyName
 from nextbench.security import check_origin, cookie_name, csrf_token, resolve_actor
 from nextbench.services import browser_auth as service
 
@@ -53,19 +53,42 @@ async def callback(request: Request, state: str = "", code: str = ""):
     settings = request.app.state.settings
     if not state or not code or len(state) > 256 or len(code) > 4096:
         raise HTTPException(401, "Invalid callback")
-    raw, return_path = await service.finish_login(
-        request.app.state.engine,
-        settings,
-        state,
-        request.cookies.get(cookie_name(settings, binding=True), ""),
-        code,
-    )
+    try:
+        raw, return_path = await service.finish_login(
+            request.app.state.engine,
+            settings,
+            state,
+            request.cookies.get(cookie_name(settings, binding=True), ""),
+            code,
+        )
+    except HTTPException as error:
+        if error.detail != service.NOT_ADMITTED:
+            raise
+        # A person, not a script, lands here: offer the access request form.
+        response = RedirectResponse(
+            "/?refused=not_invited",
+            status_code=303,
+            headers={"Cache-Control": "no-store"},
+        )
+        response.delete_cookie(cookie_name(settings, binding=True), path="/")
+        return response
     response = RedirectResponse(
         return_path, status_code=303, headers={"Cache-Control": "no-store"}
     )
     response.delete_cookie(cookie_name(settings, binding=True), path="/")
     set_cookie(response, settings, raw)
     return response
+
+
+@router.post("/api/access-requests", status_code=202)
+async def access_request(request: Request, data: AccessRequest):
+    """The one write that needs no sign-in. Admission is still the allowlist."""
+    check_origin(request)
+    if not data.website:
+        await service.request_access(
+            request.app.state.engine, request.app.state.settings, data.email
+        )
+    return private_json({"requested": True}, 202)
 
 
 @router.post("/auth/demo")

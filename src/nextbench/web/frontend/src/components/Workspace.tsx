@@ -9,6 +9,7 @@ import {
   unsafe,
   visibleProjects,
 } from "../lib/api";
+import { Landing } from "./Landing";
 import { ProjectEditor } from "./ProjectEditor";
 import { Settings } from "./Settings";
 import { Weekly } from "./Weekly";
@@ -40,18 +41,10 @@ export function Workspace() {
     );
   if (me.isError)
     return (
-      <div className="welcome">
-        <Brand />
-        <h1>
-          Make room for
-          <br />
-          what’s next.
-        </h1>
-        <p>
-          Your projects, ideas, and the steps that move them forward.
-          <br />
-          One calm place to keep the whole picture.
-        </p>
+      <Landing
+        signInHref="/auth/login"
+        refused={new URLSearchParams(window.location.search).get("refused") === "not_invited"}
+      >
         {!(me.error instanceof ApiError && me.error.status === 401) && (
           <p role="alert">
             {me.error.message}{" "}
@@ -60,9 +53,6 @@ export function Workspace() {
             </button>
           </p>
         )}
-        <a className="primary button-link" href="/auth/login">
-          Sign in with Auth0
-        </a>
         {config.data?.demo_mode === true && (
           <>
             <p className="helper">Explore the operator-configured synthetic demo workspace.</p>
@@ -85,7 +75,7 @@ export function Workspace() {
           </>
         )}
         {loginError && <p role="alert">{loginError}</p>}
-      </div>
+      </Landing>
     );
   return <Authenticated key={me.data.user.id} me={me.data} />;
 }
