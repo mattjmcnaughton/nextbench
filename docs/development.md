@@ -36,8 +36,8 @@ built frontend. In an orb, persistent processes must use Amp supervised services
 
 `just storybook-fe` serves Storybook on port 6006 and `just build-storybook-fe`
 builds it into `src/nextbench/web/frontend/storybook-static/` (ignored). Stories
-live beside their code as `*.stories.tsx`; design mockups that are not wired to
-the app live under `src/stories/` and use synthetic data only.
+live beside their components as `*.stories.tsx`, render the real presentational
+components and use synthetic data only.
 
 ## Verification
 

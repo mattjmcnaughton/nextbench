@@ -14,7 +14,7 @@ from nextbench.config import Settings
 from nextbench.db import make_engine
 from nextbench.logging import configure_logging
 from nextbench.mcp_server import MCPAuthentication, make_mcp
-from nextbench.routers import auth, content, health, oauth
+from nextbench.routers import auth, content, health, oauth, profile
 from nextbench.web.serve import mount_frontend
 
 
@@ -77,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(oauth.router)
     app.include_router(content.router)
+    app.include_router(profile.router)
     app.router.routes.append(
         Route(
             "/mcp",

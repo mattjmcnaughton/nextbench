@@ -20,6 +20,10 @@ leave an email on the homepage (`access_requests`); it is outside every
 portfolio, is listed only by the operator CLI and never admits anyone. Each user owns one
 portfolio; all content queries and foreign-key relations enforce that boundary.
 Shared portfolios and membership are deferred, not silently modeled as personas.
+A portfolio's opt-in public profile (handle, display name, switch) lives on the
+portfolio, not the identity. `services/profile.py` serves it with its own
+queries that check handle, switch and project visibility together; it never
+reuses the owner snapshot.
 
 Project positions describe one full-list order. Search/filter never renumbers it.
 Drag inserts before the target's full-list anchor; arrow controls swap full-list

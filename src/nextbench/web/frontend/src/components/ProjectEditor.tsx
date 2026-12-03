@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useDraftField } from "../hooks/useDraftField";
-import type { Command, Project, Step } from "../lib/api";
+import type { Command, ProfileSettings, Project, Step, Visibility } from "../lib/api";
+import { VisibilityControl } from "./VisibilityControl";
 
 export function ProjectEditor({
   project,
   stages,
   command,
-}: { project: Project; stages: string[]; command: Command }) {
+  profile = {},
+}: {
+  project: Project;
+  stages: string[];
+  command: Command;
+  profile?: Partial<ProfileSettings>;
+}) {
   // This component is keyed by project id. Snapshot refreshes must never reset a draft.
   const [draft, setDraft] = useState(() => ({
     name: project.name,
@@ -15,6 +22,7 @@ export function ProjectEditor({
     repository_url: project.repository_url ?? "",
     direction: project.direction ?? "",
     notes: project.notes ?? "",
+    visibility: (project.visibility ?? "private") as Visibility,
   }));
   const [saved, setSaved] = useState(draft);
   const [busy, setBusy] = useState(false);
@@ -97,7 +105,10 @@ export function ProjectEditor({
           />
         </label>
         <label>
-          Notes
+          Notes{" "}
+          <span className="pp-private-tag" aria-hidden="true">
+            always private
+          </span>
           <textarea
             rows={4}
             value={draft.notes}
@@ -105,6 +116,12 @@ export function ProjectEditor({
             placeholder="Context, questions, and decisions. Only you decide what comes next."
           />
         </label>
+        <VisibilityControl
+          name={`visibility-${project.id}`}
+          value={draft.visibility}
+          onChange={(value) => field("visibility", value)}
+          profile={profile}
+        />
         <div className="savebar">
           <output className="helper">
             {dirty ? "Unsaved changes · kept while you explore" : "All changes saved"}
@@ -128,6 +145,7 @@ export function ProjectEditor({
                   repository_url: project.repository_url ?? "",
                   direction: project.direction ?? "",
                   notes: project.notes ?? "",
+                  visibility: (project.visibility ?? "private") as Visibility,
                 };
                 setDraft(latest);
                 setSaved(latest);

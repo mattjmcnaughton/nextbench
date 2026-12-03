@@ -11,6 +11,7 @@ const project = (id: string, name: string, stage: string): Project => ({
   summary: `${name} summary`,
   direction: "A clear direction",
   notes: "private needle",
+  visibility: "private",
   repository_url: "",
   position: 0,
   next_steps: [],

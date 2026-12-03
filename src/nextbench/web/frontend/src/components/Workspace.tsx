@@ -489,7 +489,12 @@ function Authenticated({ me }: { me: Me }) {
               <aside className="panel detail" aria-label="Project editor">
                 {snapshot.projects.map((p) => (
                   <div key={`${editorEpoch}:${p.id}`} hidden={p.id !== selectedId}>
-                    <ProjectEditor project={p} stages={snapshot.stages} command={command} />
+                    <ProjectEditor
+                      project={p}
+                      stages={snapshot.stages}
+                      command={command}
+                      profile={snapshot.portfolio}
+                    />
                   </div>
                 ))}
                 {!snapshot.projects.length && (

@@ -19,6 +19,7 @@ const project = (id: string): Project => ({
   repository_url: "",
   direction: "",
   notes: "",
+  visibility: "private",
   position: 0,
   next_steps: [
     {

@@ -36,4 +36,6 @@ def mount_frontend(app: FastAPI) -> None:
                 return FileResponse(candidate)
             if Path(path).suffix:
                 raise HTTPException(404, "Not found")
-            return FileResponse(FRONTEND_DIST / "index.html")
+            # Public profile pages are shareable but not for search indexes (P8).
+            headers = {"X-Robots-Tag": "noindex"} if path.startswith("@") else None
+            return FileResponse(FRONTEND_DIST / "index.html", headers=headers)

@@ -16,6 +16,7 @@ Stage = Literal[
     "Considering",
     "Tooling",
 ]
+Visibility = Literal["private", "summary", "full"]
 Name = Annotated[str, Field(min_length=1, max_length=200)]
 Text = Annotated[str, Field(min_length=1, max_length=500)]
 
@@ -72,9 +73,12 @@ class ProjectFields(Input):
     repository_url: str | None = Field(default=None, max_length=2048)
     direction: str | None = Field(default=None, max_length=50000)
     notes: str | None = Field(default=None, max_length=50000)
+    visibility: Visibility | None = None
     _url = field_validator("repository_url")(valid_url)
 
-    @field_validator("name", "stage", "summary", "direction", "notes", mode="before")
+    @field_validator(
+        "name", "stage", "summary", "direction", "notes", "visibility", mode="before"
+    )
     @classmethod
     def nonnull(cls, value):
         if value is None:
@@ -89,6 +93,7 @@ class CreateProject(Input):
     repository_url: str | None = Field(default=None, max_length=2048)
     direction: str = Field(default="", max_length=50000)
     notes: str = Field(default="", max_length=50000)
+    visibility: Visibility = "private"
     _url = field_validator("repository_url")(valid_url)
 
 

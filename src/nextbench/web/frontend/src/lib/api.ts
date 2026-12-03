@@ -14,8 +14,34 @@ export interface Project {
   repository_url: string;
   direction: string;
   notes: string;
+  visibility: Visibility;
   position: number;
   next_steps: Step[];
+}
+export type Visibility = "private" | "summary" | "full";
+export interface ProfileSettings {
+  handle: string | null;
+  public_display_name: string | null;
+  profile_public: boolean;
+}
+export interface PublicOwner {
+  handle: string;
+  display_name: string;
+}
+export interface PublicProject {
+  id: string;
+  name: string;
+  stage: string;
+  summary: string;
+  repository_url: string | null;
+  visibility: "summary" | "full";
+  direction?: string;
+  next_steps?: { text: string; due_on: string | null }[];
+  recently_done?: { text: string; completed_on: string }[];
+}
+export interface PublicProfile {
+  owner: PublicOwner;
+  projects: PublicProject[];
 }
 export interface Goal {
   id: string;
@@ -26,7 +52,7 @@ export interface Goal {
   position: number;
 }
 export interface Snapshot {
-  portfolio: { id: string; time_zone: string; revision: number };
+  portfolio: { id: string; time_zone: string; revision: number } & Partial<ProfileSettings>;
   projects: Project[];
   weekly_goals: Goal[];
   current_week: string;

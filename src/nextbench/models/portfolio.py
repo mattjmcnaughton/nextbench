@@ -2,6 +2,7 @@
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     ForeignKey,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
 )
 
 from nextbench.db import metadata
@@ -48,8 +50,26 @@ portfolios = Table(
     ),
     Column("time_zone", Text, nullable=False, server_default="America/New_York"),
     Column("revision", BigInteger, nullable=False, server_default="0"),
+    # Public profile: opt-in, on the portfolio (never the Auth0 identity). The
+    # handle is written once and never released; dtos/content.py owns its rules.
+    Column("handle", Text, unique=True),
+    Column("public_display_name", Text),
+    Column("profile_public", Boolean, nullable=False, server_default=false()),
     *timestamps(),
     CheckConstraint("revision>=0", name="revision"),
+    CheckConstraint(
+        "handle IS NULL OR (length(handle) BETWEEN 3 AND 30 "
+        "AND handle = lower(handle))",
+        name="handle",
+    ),
+    CheckConstraint(
+        "public_display_name IS NULL OR "
+        "length(trim(public_display_name)) BETWEEN 1 AND 100",
+        name="public_display_name",
+    ),
+    CheckConstraint(
+        "profile_public = false OR handle IS NOT NULL", name="profile_handle"
+    ),
 )
 STAGES = (
     "Improving",
@@ -73,11 +93,14 @@ projects = Table(
     Column("repository_url", Text),
     Column("direction", Text, nullable=False, server_default=""),
     Column("notes", Text, nullable=False, server_default=""),
+    # How much of the project the public profile shows; notes never appear.
+    Column("visibility", Text, nullable=False, server_default="private"),
     Column("position", Integer, nullable=False),
     *timestamps(),
     UniqueConstraint("portfolio_id", "id"),
     UniqueConstraint("portfolio_id", "position"),
     CheckConstraint("position>=0", name="position"),
+    CheckConstraint("visibility IN ('private','summary','full')", name="visibility"),
     CheckConstraint(
         "stage IN ('Improving','Stable','Pre-release','Incubator',"
         "'On deck','Considering','Tooling')",

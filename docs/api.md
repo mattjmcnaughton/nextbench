@@ -35,6 +35,26 @@ Update commands take an entity id and a `fields` patch. Deletes require
 `confirm:true` and the preview's revision. Never send credentials/ownership in
 backup JSON. Request bodies and exported content are bounded.
 
+## Public profiles
+
+A portfolio may publish a profile at `/@{handle}`. Each project has a
+`visibility` of `private` (default), `summary` or `full`, set with
+`create_project`/`update_project` like any other field (so API keys and MCP can
+change it) and carried in backups. Notes and weekly goals are never public.
+
+| Method/path | Contract |
+| --- | --- |
+| GET /api/public/{handle} | Anonymous. Owner handle/display name and visible projects in full-list order: Summary has id, name, stage, summary, repository_url; Full adds direction, open `next_steps` and steps completed in the last 30 days (`recently_done`, owner-timezone dates) |
+| GET /api/public/{handle}/projects/{id} | Anonymous. One Full project |
+| GET/PUT /api/profile | Browser session only. `{handle, public_display_name, profile_public}` |
+
+Every missing case (unknown handle, profile off, private, Summary or foreign
+project) is the same 404. Public responses are no-store and `X-Robots-Tag:
+noindex` and never read or set cookies. Handles are 3–30 lowercase letters,
+digits or dashes, unique, reserved words excluded, and are written once: 409
+`handle_taken`/`handle_locked`; 422 `handle_required` to turn a profile on
+without one. Bearer credentials cannot read or change profile settings.
+
 ## Access requests
 
 `POST /api/access-requests` is the one write that needs no sign-in. It requires

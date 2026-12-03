@@ -54,6 +54,7 @@ def backup_from_snapshot(state):
                     "repository_url",
                     "direction",
                     "notes",
+                    "visibility",
                 )
             }
             | {

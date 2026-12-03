@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Command, type Snapshot, apiFetch, unsafe } from "../lib/api";
+import { ProfileSettingsPanel } from "./ProfileSettings";
 
 interface Key {
   id: string;
@@ -389,6 +390,12 @@ export function Settings({
           </section>
         </div>
       </section>
+      <ProfileSettingsPanel
+        ownerId={ownerId}
+        csrf={csrf}
+        authorize={authorize}
+        snapshot={snapshot}
+      />
     </div>
   );
 }
