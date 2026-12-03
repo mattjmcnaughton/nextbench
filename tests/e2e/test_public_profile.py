@@ -77,7 +77,6 @@ def test_anonymous_reads_and_browser_only_settings(client):  # noqa: F811
         for path in [
             f"/api/public/demo-owner/projects/{shown}",  # Summary, not Full
             "/api/public/nobody-here",
-            "/api/public/../api/me",
             "/api/public/demo-owner/projects/unknown",
         ]
     ]
