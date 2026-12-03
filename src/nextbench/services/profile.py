@@ -15,14 +15,24 @@ from sqlalchemy import select, update
 
 from nextbench.db import read_transaction, write_transaction
 from nextbench.dtos.profile import ProfileSettings, is_handle
-from nextbench.models.portfolio import next_steps, portfolios, projects
+from nextbench.models.portfolio import next_steps, portfolios, projects, users
 from nextbench.services.content import authorize, now
 
 RECENT_DAYS = 30
 
 
 def _public_portfolio(handle):
-    return (portfolios.c.handle == handle, portfolios.c.profile_public.is_(True))
+    # A disabled owner cannot sign in to turn the profile off, so it is gone too.
+    live_owner = (
+        select(users.c.id)
+        .where(users.c.id == portfolios.c.owner_user_id, users.c.disabled_at.is_(None))
+        .exists()
+    )
+    return (
+        portfolios.c.handle == handle,
+        portfolios.c.profile_public.is_(True),
+        live_owner,
+    )
 
 
 def _owner(row):

@@ -151,10 +151,6 @@ export function ProfileSettingsPanel({
       await authorize();
       const saved = await apiFetch<ProfileSettings>("/api/profile", unsafe("PUT", csrf, next));
       client.setQueryData(["profile", ownerId], saved);
-      client.setQueryData<Snapshot>(
-        ["portfolio", ownerId],
-        (current) => current && { ...current, portfolio: { ...current.portfolio, ...saved } },
-      );
     } catch (failure) {
       setError(message(failure));
     } finally {

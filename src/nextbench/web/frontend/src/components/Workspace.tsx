@@ -4,6 +4,7 @@ import {
   ApiError,
   CommandQueue,
   type Me,
+  type ProfileSettings,
   type Snapshot,
   apiFetch,
   unsafe,
@@ -101,6 +102,12 @@ function Authenticated({ me }: { me: Me }) {
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
+  });
+  // Browser-only profile settings; the editor's visibility helper reads them.
+  const profile = useQuery({
+    queryKey: ["profile", me.user.id],
+    queryFn: ({ signal }) => apiFetch<ProfileSettings>("/api/profile", { signal }),
+    retry: false,
   });
   const snapshotRef = useRef(portfolio.data);
   snapshotRef.current = portfolio.data;
@@ -493,7 +500,7 @@ function Authenticated({ me }: { me: Me }) {
                       project={p}
                       stages={snapshot.stages}
                       command={command}
-                      profile={snapshot.portfolio}
+                      profile={profile.data ?? {}}
                     />
                   </div>
                 ))}

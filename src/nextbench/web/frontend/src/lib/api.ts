@@ -52,7 +52,7 @@ export interface Goal {
   position: number;
 }
 export interface Snapshot {
-  portfolio: { id: string; time_zone: string; revision: number } & Partial<ProfileSettings>;
+  portfolio: { id: string; time_zone: string; revision: number };
   projects: Project[];
   weekly_goals: Goal[];
   current_week: string;
@@ -72,7 +72,7 @@ export class ApiError extends Error {
   }
 }
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, { ...init, credentials: "include" });
+  const response = await fetch(path, { ...init, credentials: init.credentials ?? "include" });
   if (!response.ok) {
     let message = `Request failed (${response.status}). Please try again.`;
     try {

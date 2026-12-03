@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from nextbench.dtos.profile import ProfileSettings
-from nextbench.models.portfolio import next_steps
+from nextbench.models.portfolio import next_steps, portfolios
 from nextbench.services.content import execute, read
 from nextbench.services.profile import public_profile, public_project, update_settings
 from tests.integration.test_content import portfolio  # noqa: F401
@@ -114,6 +114,16 @@ async def test_projection_order_levels_and_recent_window(portfolio):  # noqa: F8
     assert await public_project(engine, "alice-h", state["projects"][0]["id"]) is None
     assert await public_project(engine, "bob-h", state["projects"][0]["id"])
 
+    # A disabled owner's profile is gone, like every other access path.
+    from nextbench.models.portfolio import users
+
+    async with engine.begin() as connection:
+        await connection.execute(
+            update(users).where(users.c.id == "bob").values(disabled_at=1)
+        )
+    assert await public_profile(engine, "bob-h") is None
+    assert await public_project(engine, "bob-h", state["projects"][0]["id"]) is None
+
     # Off means gone on the next read; each project keeps its visibility.
     await publish(engine, alice, None, on=False)
     assert await public_profile(engine, "alice-h") is None
@@ -158,7 +168,15 @@ async def test_visibility_round_trips_backup_and_never_publishes(portfolio):  # 
     )
     assert (await read(engine, bob))["projects"][0]["visibility"] == "full"
     # Bob's import carries no handle or switch, so nothing became public.
-    assert (await read(engine, bob))["portfolio"]["profile_public"] is False
+    async with engine.connect() as connection:
+        row = (
+            await connection.execute(
+                select(portfolios.c.profile_public, portfolios.c.handle).where(
+                    portfolios.c.id == "bob"
+                )
+            )
+        ).one()
+    assert tuple(row) == (False, None)
     # Older backups without the field import as private.
     del backup["projects"][0]["visibility"]
     await command(

@@ -88,3 +88,17 @@ def test_anonymous_reads_and_browser_only_settings(client):  # noqa: F811
     assert client.put("/api/profile", json={"profile_public": False}).status_code == 200
     client.cookies.clear()
     assert client.get("/api/public/demo-owner").status_code == 404
+
+
+def test_bearer_snapshots_omit_profile_settings(client):  # noqa: F811
+    assert (
+        client.put(
+            "/api/profile", json={"handle": "hidden-owner", "profile_public": True}
+        ).status_code
+        == 200
+    )
+    token = key(client, "portfolio:read")
+    portfolio = client.get(
+        "/api/portfolio", headers={"Authorization": "Bearer " + token}
+    ).json()["portfolio"]
+    assert not {"handle", "public_display_name", "profile_public"} & set(portfolio)

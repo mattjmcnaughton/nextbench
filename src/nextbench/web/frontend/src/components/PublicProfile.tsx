@@ -264,7 +264,10 @@ export function PublicProfilePage({ handle }: { handle: string }) {
     ...publicQuery,
     queryKey: ["public", handle],
     queryFn: ({ signal }) =>
-      apiFetch<PublicProfile>(`/api/public/${encodeURIComponent(handle)}`, { signal }),
+      apiFetch<PublicProfile>(`/api/public/${encodeURIComponent(handle)}`, {
+        signal,
+        credentials: "omit",
+      }),
   });
   if (profile.isPending) return <Loading />;
   if (profile.isError) return <Failed error={profile.error} retry={() => profile.refetch()} />;
@@ -278,7 +281,7 @@ export function PublicProjectPage({ handle, projectId }: { handle: string; proje
     queryFn: ({ signal }) =>
       apiFetch<{ owner: PublicOwner; project: PublicProject }>(
         `/api/public/${encodeURIComponent(handle)}/projects/${encodeURIComponent(projectId)}`,
-        { signal },
+        { signal, credentials: "omit" },
       ),
   });
   if (result.isPending) return <Loading />;

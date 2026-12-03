@@ -159,6 +159,8 @@ it("revalidates identity before an old owner's draft can write with a changed br
           demo_mode: true,
         });
       if (path === "/api/portfolio") return json(portfolio(owner));
+      if (path === "/api/profile")
+        return json({ handle: null, public_display_name: null, profile_public: false });
       writes();
       return json(portfolio(owner));
     }),

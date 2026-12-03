@@ -34,11 +34,20 @@ async def owned_row(connection, table, portfolio_id, row_id):
     return dict(row)
 
 
+# Profile settings are browser-only (routers/profile.py); keep them out of the
+# snapshot that API keys and MCP read.
+SNAPSHOT_PORTFOLIO = tuple(
+    c
+    for c in portfolios.c
+    if c.name not in {"handle", "public_display_name", "profile_public"}
+)
+
+
 async def snapshot(connection, portfolio_id):
     portfolio = (
         (
             await connection.execute(
-                select(portfolios).where(
+                select(*SNAPSHOT_PORTFOLIO).where(
                     portfolios.c.id == portfolio_id,
                 )
             )
