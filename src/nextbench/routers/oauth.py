@@ -1,15 +1,16 @@
 """OAuth discovery, public registration, session-bound consent and token exchange."""
 
-import html
 from typing import Annotated, Any
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from nextbench.dtos.auth import ClientRegistration
 from nextbench.security import CONTENT_SCOPES, cookie_name, csrf_token, resolve_actor
+from nextbench.services import browser_auth
 from nextbench.services import oauth as service
+from nextbench.web import consent as pages
 
 router = APIRouter()
 PRIVATE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
@@ -102,58 +103,49 @@ async def authorize(
         return error_response(exc)
 
 
+CONSENT_HEADERS = {
+    **PRIVATE,
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; "
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'"
+    ),
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+
 @router.get("/oauth/consent")
 async def consent(request: Request, request_id: str):
-    actor = await resolve_actor(request, browser_only=True)
-    record = await service.get_consent(request.app.state.engine, actor, request_id)
+    try:
+        actor = await resolve_actor(request, browser_only=True)
+        record = await service.get_consent(request.app.state.engine, actor, request_id)
+        account = await browser_auth.account(request.app.state.engine, actor)
+    except HTTPException as exc:
+        if exc.status_code not in {401, 404}:
+            raise
+        # Same status and protections as before, but a page a person can act on.
+        return HTMLResponse(
+            pages.error_page(exc.status_code),
+            status_code=exc.status_code,
+            headers=CONSENT_HEADERS,
+        )
     settings = request.app.state.settings
     csrf = csrf_token(request.cookies[cookie_name(settings)], settings)
-    warning = (
-        " Local application: another program on this device could claim this callback."
-        if urlsplit(record["redirect_uri"]).scheme == "http"
-        else ""
-    )
-    page = f'''<!doctype html><html>
-    <head><title>Connect to Nextbench</title></head><body>
-    <h1>Connect {html.escape(record["client_name"])}</h1>
-    <p>Callback: {html.escape(record["redirect_uri"])}{warning}</p>
-    <p>Requested permissions: {html.escape(record["scope"])}</p>
-    <p>Delete permits erasing content; import permits replacing your portfolio.</p>
-    <form id="consent"><button name="approve" value="yes">Approve</button>
-    <button name="approve" value="no">Deny</button></form>
-    <div id="data" data-request="{html.escape(request_id, quote=True)}"
-         data-csrf="{csrf}"></div>
-    <script src="/oauth/consent.js"></script>
-    </body></html>'''
     return HTMLResponse(
-        page,
-        headers={
-            **PRIVATE,
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self'; connect-src 'self'; "
-                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
-            ),
-            "X-Frame-Options": "DENY",
-            "Referrer-Policy": "no-referrer",
-        },
+        pages.consent_page(record, account, request_id, csrf), headers=CONSENT_HEADERS
     )
 
 
 @router.get("/oauth/consent.js")
 async def consent_script():
     # The native form is submitted with the same session-bound CSRF header as the SPA.
-    return HTMLResponse(
-        """document.getElementById('consent').addEventListener('submit', async e => {
-e.preventDefault(); const d = document.getElementById('data').dataset;
-const r = await fetch('/oauth/consent', {method:'POST', headers:{
-'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':d.csrf},
-body:new URLSearchParams({request_id:d.request,approve:e.submitter.value})});
-if(r.ok) location.assign((await r.json()).redirect);
-else document.body.textContent='Consent rejected. Restart the connection.';
-});""",
-        media_type="text/javascript",
-        headers=PRIVATE,
-    )
+    return Response(pages.SCRIPT, media_type="text/javascript", headers=PRIVATE)
+
+
+@router.get("/oauth/consent.css")
+async def consent_styles():
+    return Response(pages.STYLES, media_type="text/css", headers=PRIVATE)
 
 
 async def bounded_form(request):

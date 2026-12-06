@@ -90,7 +90,9 @@ There is no SQL tool or separate weaker MCP authorization implementation.
 
 Discovery is published at `/.well-known/oauth-protected-resource/mcp` (also the
 root resource-metadata path) and `/.well-known/oauth-authorization-server`.
-Authorization `/oauth/authorize` leads to browser-bound `/oauth/consent`;
+Authorization `/oauth/authorize` leads to browser-bound `/oauth/consent`, an
+anti-framed HTML page (with `/oauth/consent.js` and `/oauth/consent.css`) that
+also renders 401/404 explanations for signed-out or expired requests;
 `/oauth/token` accepts authorization_code and rotating refresh_token grants.
 Use PKCE S256 and resource `{NEXTBENCH_BASE_URL}/mcp`. CIMD URL clients and a
 limited public-client `/oauth/register` fallback are supported. No client-secret,

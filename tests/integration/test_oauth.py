@@ -83,7 +83,14 @@ async def consent(client, headers, client_id=None, **params):
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert page.headers["x-frame-options"] == "DENY"
     assert "&lt;script&gt;" in page.text
+    assert "<script>Client" not in page.text
+    assert "unsafe-inline" not in page.headers["content-security-policy"]
     assert "Local application" in page.text
+    # Only the requested permissions are described, in plain language.
+    if params.get("scope") is None:
+        assert "Read your portfolio" in page.text
+        assert "Stay connected" in page.text
+        assert "Delete content" not in page.text
     return client_id, parse_qs(urlsplit(location).query)["request_id"][0]
 
 
@@ -279,6 +286,12 @@ async def test_consent_csrf_binding_deny_and_replay(auth_app):
     assert (
         await client.post("/oauth/consent", headers=headers, data=data)
     ).status_code == 404
+    # A spent request renders an explanatory page with the same protections.
+    spent = await client.get("/oauth/consent", params={"request_id": identifier})
+    assert spent.status_code == 404
+    assert "This request has expired" in spent.text
+    assert spent.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in spent.headers["content-security-policy"]
     async with app.state.engine.connect() as connection:
         assert await repo.rows(connection, m.oauth_codes) == []
 
