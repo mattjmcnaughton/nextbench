@@ -15,7 +15,7 @@ from nextbench.db import make_engine
 from nextbench.logging import configure_logging
 from nextbench.mcp_server import MCPAuthentication, make_mcp
 from nextbench.routers import auth, content, health, oauth, profile
-from nextbench.web.serve import mount_frontend
+from nextbench.web.serve import ASSET_HEADERS, mount_frontend
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -155,11 +155,18 @@ class HTTPBoundary:
                 headers = list(message.get("headers", []))
                 headers.extend(
                     [
-                        (b"cache-control", b"no-store"),
                         (b"x-content-type-options", b"nosniff"),
                         (b"referrer-policy", b"no-referrer"),
                     ]
                 )
+                # Content-hashed frontend assets are public and immutable.
+                if not (
+                    scope["path"].startswith("/assets/")
+                    and message["status"] == 200
+                    and (b"cache-control", ASSET_HEADERS["Cache-Control"].encode())
+                    in headers
+                ):
+                    headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
 
