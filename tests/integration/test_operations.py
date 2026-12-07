@@ -1,7 +1,11 @@
 """Post-restore invalidation removes every credential and keeps content."""
 
-from sqlalchemy import func, insert, select
+import os
 
+import pytest
+from sqlalchemy import func, insert, select, text
+
+from nextbench import db
 from nextbench.db import make_engine
 from nextbench.models.auth import api_keys, browser_sessions
 from nextbench.models.portfolio import portfolios, projects, users
@@ -56,3 +60,29 @@ async def test_invalidate_credentials_keeps_content(database_url):
         names = (await connection.execute(select(projects.c.name))).scalars().all()
         assert names == ["Restored content"]
     await engine.dispose()
+
+
+def database_url_is_postgres():
+    return os.environ.get("NEXTBENCH_TEST_DATABASE_URL", "").startswith("postgresql")
+
+
+@pytest.mark.skipif(
+    not database_url_is_postgres(), reason="needs a Postgres server to drop sessions"
+)
+async def test_a_dropped_idle_connection_is_replaced_without_failing(
+    database_url, monkeypatch
+):
+    # Neon closes idle connections; the next request must not see that.
+    monkeypatch.setattr(db, "RECENT_SECONDS", 0)
+    engine = make_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            pid = (await connection.execute(text("SELECT pg_backend_pid()"))).scalar()
+        admin = make_engine(database_url)
+        async with admin.connect() as connection:
+            await connection.execute(text(f"SELECT pg_terminate_backend({pid})"))
+        await admin.dispose()
+        async with engine.connect() as connection:
+            assert (await connection.execute(text("SELECT 1"))).scalar() == 1
+    finally:
+        await engine.dispose()

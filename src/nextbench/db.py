@@ -5,10 +5,12 @@ the same contract: one portfolio/auth writer at a time, so revision
 compare-and-increment, single-use codes and refresh rotation never interleave.
 """
 
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from sqlalchemy import MetaData, event
+from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 metadata = MetaData(
@@ -21,13 +23,32 @@ metadata = MetaData(
     }
 )
 
+# A connection returned this recently is reused without a liveness ping.
+RECENT_SECONDS = 10
+
 # Arbitrary constant naming Nextbench's single application write lock.
 WRITE_LOCK_KEY = 0x4E455854  # "NEXT"
 
 
 def make_engine(url: str) -> AsyncEngine:
-    # Neon closes idle connections; pre-ping replaces them instead of failing.
-    engine = create_async_engine(url, hide_parameters=True, pool_pre_ping=True)
+    engine = create_async_engine(url, hide_parameters=True)
+
+    # Neon closes idle connections, so a connection idle for a while is pinged
+    # and replaced if dead. A ping costs three round trips on asyncpg and every
+    # request checks out twice, so one returned moments ago is reused unpinged.
+    @event.listens_for(engine.sync_engine, "checkin")
+    def returned(_dbapi_connection, record):
+        record.info["returned_at"] = time.monotonic()
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def ping_idle(dbapi_connection, record, _proxy):
+        returned_at = record.info.pop("returned_at", None)
+        if returned_at is not None and time.monotonic() - returned_at < RECENT_SECONDS:
+            return
+        try:
+            engine.dialect.do_ping(dbapi_connection)
+        except Exception as exc:
+            raise DisconnectionError from exc
 
     if engine.dialect.name == "sqlite":
 

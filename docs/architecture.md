@@ -75,7 +75,9 @@ Postgres. Revision compare-and-increment, single-use codes, refresh rotation and
 first-login provisioning rely on that serialization rather than row locks. Reads
 that need one snapshot use `read_transaction` (REPEATABLE READ on Postgres).
 SQLite connections enable foreign keys, WAL, synchronous FULL and a 5-second busy
-timeout; engines use `pool_pre_ping` because Neon closes idle connections.
+timeout. Because Neon closes idle connections, a pooled connection idle for
+10 seconds or more is pinged and replaced if dead before use; one returned more
+recently is reused without the three-round-trip ping.
 
 Run one app worker. Migrate explicitly before traffic with the migration-owner
 credential, never from the running app. In-memory abuse limits are bounded and
