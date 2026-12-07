@@ -42,10 +42,29 @@ async def purge_expired(connection, table, current):
 
 
 async def live_owner(connection, user_id, portfolio_id=None):
-    user = await one(connection, users, id=user_id)
-    portfolio = await one(connection, portfolios, owner_user_id=user_id)
-    if not user or user["disabled_at"] is not None or not portfolio:
+    # One round trip: owner_user_id is unique, so the join yields at most one row.
+    row = (
+        (
+            await connection.execute(
+                select(
+                    *(c.label(f"user_{c.name}") for c in users.c),
+                    *(c.label(f"portfolio_{c.name}") for c in portfolios.c),
+                )
+                .select_from(
+                    users.outerjoin(
+                        portfolios, portfolios.c.owner_user_id == users.c.id
+                    )
+                )
+                .where(users.c.id == user_id)
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not row or row["user_disabled_at"] is not None or row["portfolio_id"] is None:
         return None
+    user = {c.name: row[f"user_{c.name}"] for c in users.c}
+    portfolio = {c.name: row[f"portfolio_{c.name}"] for c in portfolios.c}
     if portfolio_id is not None and portfolio["id"] != portfolio_id:
         return None
     return user, portfolio

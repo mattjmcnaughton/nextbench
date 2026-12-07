@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 
 from nextbench.models.portfolio import (
     STAGES,
@@ -113,21 +113,30 @@ async def ordered_ids(connection, table, predicate):
 
 
 async def assign_positions(connection, table, predicate, ids):
-    # Positive disjoint range respects both UNIQUE and nonnegative CHECK throughout.
-    maximum = (
-        await connection.execute(
-            select(table.c.position)
-            .where(predicate)
-            .order_by(table.c.position.desc())
-            .limit(1)
-        )
-    ).scalar() or 0
-    await connection.execute(
-        update(table).where(predicate).values(position=table.c.position + maximum + 1)
+    # Only rows whose position changes are written, in two statements whatever
+    # the group size: lift them above every current position, then set their
+    # targets, which only they held. Respects UNIQUE and the nonnegative CHECK
+    # throughout.
+    current = dict(
+        (
+            await connection.execute(
+                select(table.c.id, table.c.position).where(predicate)
+            )
+        ).all()
     )
-    for position, row_id in enumerate(ids):
-        await connection.execute(
-            update(table)
-            .where(predicate, table.c.id == row_id)
-            .values(position=position)
-        )
+    changed = {
+        row_id: position
+        for position, row_id in enumerate(ids)
+        if current[row_id] != position
+    }
+    if not changed:
+        return
+    moving = predicate & table.c.id.in_(changed)
+    await connection.execute(
+        update(table)
+        .where(moving)
+        .values(position=table.c.position + max(current.values()) + 1)
+    )
+    await connection.execute(
+        update(table).where(moving).values(position=case(changed, value=table.c.id))
+    )

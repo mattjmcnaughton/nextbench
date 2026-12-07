@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import insert, text
+from sqlalchemy import event, insert, text
 
 from nextbench.db import make_engine, read_transaction, write_transaction
 from nextbench.models.auth import browser_sessions
@@ -327,3 +327,66 @@ async def test_nul_text_is_rejected_not_stored(portfolio):
         await execute(engine, alice, "create_project", {"name": "a\x00b"}, 0)
     assert caught.value.status_code == 422
     assert (await read(engine, alice))["portfolio"]["revision"] == 0
+
+
+async def test_reordering_cost_does_not_grow_with_the_portfolio(portfolio):
+    engine, alice, _ = portfolio
+    statements = []
+    event.listen(
+        engine.sync_engine,
+        "before_cursor_execute",
+        lambda *args: statements.append(args[2]),
+    )
+
+    async def cost(operation, args):
+        state = await read(engine, alice)
+        statements.clear()
+        state = await execute(
+            engine, alice, operation, args, state["portfolio"]["revision"]
+        )
+        return len(statements), [p["name"] for p in state["projects"]]
+
+    async def costs(count):
+        await command(engine, alice, "import_replace", replacement(count))
+        ids = [p["id"] for p in (await read(engine, alice))["projects"]]
+        swap = await cost("move_project", {"project_id": ids[1], "direction": "up"})
+        insert_before = await cost(
+            "move_project", {"project_id": ids[-1], "before_project_id": ids[0]}
+        )
+        removal = await cost("delete_project", {"project_id": ids[0], "confirm": True})
+        return swap, insert_before, removal
+
+    small, large = await costs(4), await costs(40)
+    # Same names and order rules at both sizes; the large list only adds a tail.
+    assert small[0][1] == ["P1", "P0", "P2", "P3"]
+    assert small[1][1] == ["P1", "P3", "P0", "P2"]
+    assert small[2][1] == ["P1", "P3", "P2"]
+    assert large[2][1][:5] == ["P1", "P39", "P2", "P3", "P4"]
+    assert [n for n, _ in small] == [n for n, _ in large]
+    positions = [p["position"] for p in (await read(engine, alice))["projects"]]
+    assert positions == list(range(39))
+
+
+def replacement(count):
+    backup = {
+        "format": "nextbench-portfolio-v1",
+        "exported_at": 1,
+        "time_zone": "America/New_York",
+        "projects": [
+            {
+                "id": f"p{i}",
+                "name": f"P{i}",
+                "stage": "Stable",
+                "summary": "",
+                "repository_url": "",
+                "direction": "",
+                "notes": "",
+                "visibility": "private",
+                "next_steps": [],
+            }
+            for i in range(count)
+        ],
+        "project_order": [f"p{i}" for i in range(count)],
+        "weekly_goals": [],
+    }
+    return {"backup": backup, "digest": preview(backup)["digest"], "confirm": True}
