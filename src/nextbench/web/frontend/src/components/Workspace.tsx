@@ -159,7 +159,9 @@ function Authenticated({ me }: { me: Me }) {
         void client.cancelQueries({ queryKey: [resource, me.user.id] });
     };
   }, [client, me.user.id, authorize]);
-  const conflict = error instanceof ApiError && [412, 428].includes(error.status);
+  // Status 0: the write's response was lost, so its outcome is unknown.
+  const unconfirmed = error instanceof ApiError && error.status === 0;
+  const conflict = unconfirmed || (error instanceof ApiError && [412, 428].includes(error.status));
   async function command(operation: string, args: unknown, options?: { expectedRevision: number }) {
     setPending((p) => p + 1);
     setNotice("");
@@ -244,9 +246,11 @@ function Authenticated({ me }: { me: Me }) {
         {error !== undefined && (
           <div className="warning" role="alert">
             <strong>
-              {conflict
-                ? "The portfolio changed elsewhere. Your unsaved drafts are still here."
-                : "That change could not be completed."}
+              {unconfirmed
+                ? "That change was not confirmed. Your unsaved drafts are still here."
+                : conflict
+                  ? "The portfolio changed elsewhere. Your unsaved drafts are still here."
+                  : "That change could not be completed."}
             </strong>
             <p>{error instanceof Error ? error.message : "Please try again."}</p>
             {conflict && (

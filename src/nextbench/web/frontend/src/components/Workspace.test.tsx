@@ -19,6 +19,10 @@ const project = (id: string, name: string, stage: string): Project => ({
 let snapshot: Snapshot;
 let conflict: boolean;
 let writes: { path: string; args: Record<string, unknown>; headers: Record<string, string> }[];
+let requests: string[];
+let csrf: string;
+// Lets a test hold, fail, or lose a command's response.
+let respond: ((path: string) => Promise<Response>) | undefined;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 function mount() {
   return render(
@@ -55,21 +59,28 @@ beforeEach(() => {
   };
   conflict = false;
   writes = [];
+  requests = [];
+  csrf = "csrf-test";
+  respond = undefined;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
+      requests.push(`${init?.method ?? "GET"} ${path}`);
       if (path === "/api/me")
         return json({
           user: { id: "owner", display_name: "Demo owner", email: "owner@example.test" },
-          csrf_token: "csrf-test",
+          csrf_token: csrf,
           demo_mode: true,
         });
       if (path === "/api/portfolio") return json(snapshot);
+      if (path === "/api/profile")
+        return json({ handle: null, public_display_name: null, profile_public: false });
       if (path === "/api/keys") return json({ keys: [] });
       if (path === "/api/connections") return json({ connections: [] });
       if (path.startsWith("/api/commands/")) {
         const args = JSON.parse(String(init?.body));
         writes.push({ path, args, headers: init?.headers as Record<string, string> });
+        if (respond) return respond(path);
         if (conflict) return json({ detail: "Revision conflict" }, 412);
         if (path.endsWith("update_project"))
           snapshot = {
@@ -196,6 +207,101 @@ describe("portfolio behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1].headers["If-Match"]).toBe('"8"');
+  });
+
+  it("loads with three reads and saves with one request", async () => {
+    mount();
+    await screen.findByRole("button", { name: "Open Fern" });
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect([...requests].sort()).toEqual(["GET /api/me", "GET /api/portfolio", "GET /api/profile"]);
+    requests = [];
+    fireEvent.click(screen.getByRole("button", { name: "Weekly checklist" }));
+    fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Changes saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Move Fern down" }));
+    await waitFor(() => expect(screen.getByText("Changes saved.")).toBeInTheDocument());
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests).toEqual([
+      "POST /api/commands/update_project",
+      "POST /api/commands/move_project",
+    ]);
+  });
+
+  it.each(["confirmed", "lost"])(
+    "shows only a pending state until a slow save is %s",
+    async (outcome) => {
+      let settle!: (response: Response | Error) => void;
+      respond = () =>
+        new Promise((resolve, reject) => {
+          settle = (value) => (value instanceof Error ? reject(value) : resolve(value));
+        });
+      mount();
+      await screen.findByRole("button", { name: "Open Fern" });
+      fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), {
+        target: { value: "Slow draft" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
+      const statuses = () => screen.getAllByRole("status").map((el) => el.textContent);
+      expect(statuses()).toContain("Saving…");
+      expect(statuses()).not.toContain("All changes saved");
+      expect(screen.queryByText("Changes saved.")).not.toBeInTheDocument();
+      if (outcome === "confirmed") {
+        settle(
+          json({
+            ...snapshot,
+            portfolio: { ...snapshot.portfolio, revision: 2 },
+            projects: snapshot.projects.map((p) =>
+              p.id === "a" ? { ...p, notes: "Slow draft" } : p,
+            ),
+          }),
+        );
+        await screen.findByText("Changes saved.");
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        return;
+      }
+      settle(new TypeError("Synthetic lost response"));
+      await screen.findByText("That change was not confirmed. Your unsaved drafts are still here.");
+      expect(screen.queryByText("Changes saved.")).not.toBeInTheDocument();
+      expect(statuses()).not.toContain("All changes saved");
+      expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Slow draft");
+      // The outcome is unknown, so a second save must not be sent before a reload.
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Reload the portfolio before saving again. Your draft is retained.");
+      expect(writes).toHaveLength(1);
+      respond = undefined;
+      snapshot = { ...snapshot, portfolio: { ...snapshot.portfolio, revision: 2 } };
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest portfolio, keep drafts" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Slow draft");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Changes saved.");
+      expect(writes[1].headers["If-Match"]).toBe('"2"');
+    },
+  );
+
+  it("renews a rotated CSRF token once and retries the same command", async () => {
+    mount();
+    await screen.findByRole("button", { name: "Open Fern" });
+    csrf = "csrf-renewed";
+    respond = async () =>
+      writes[writes.length - 1].headers["X-CSRF-Token"] === csrf
+        ? json({ ...snapshot, portfolio: { ...snapshot.portfolio, revision: 2 } })
+        : json({ detail: "Invalid CSRF token" }, 403);
+    requests = [];
+    fireEvent.click(screen.getByRole("button", { name: "Move Fern down" }));
+    await screen.findByText("Changes saved.");
+    expect(requests).toEqual([
+      "POST /api/commands/move_project",
+      "GET /api/me",
+      "POST /api/commands/move_project",
+    ]);
+    expect(writes.map((w) => [w.args, w.headers["If-Match"], w.headers["X-CSRF-Token"]])).toEqual([
+      [{ project_id: "a", direction: "down" }, '"1"', "csrf-test"],
+      [{ project_id: "a", direction: "down" }, '"1"', "csrf-renewed"],
+    ]);
   });
 
   it("sends date-only step values unchanged and uses the server's current Monday", async () => {

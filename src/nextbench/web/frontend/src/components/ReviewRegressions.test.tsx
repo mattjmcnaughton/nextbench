@@ -146,12 +146,14 @@ it("isolates owners on focus/reconnect, retires queued A writes, and ignores a l
   await screen.findByRole("button", { name: "Open C" });
 });
 
-it("revalidates identity before an old owner's draft can write with a changed browser session", async () => {
+it("never retries an old owner's draft after the browser session changes to another account", async () => {
   let owner = "A";
   const writes = vi.fn();
+  const requests: string[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (path: string) => {
+    vi.fn(async (path: string, init?: RequestInit) => {
+      requests.push(`${init?.method ?? "GET"} ${path}`);
       if (path === "/api/me")
         return json({
           user: { id: owner, display_name: owner, email: "owner@example.test" },
@@ -161,6 +163,11 @@ it("revalidates identity before an old owner's draft can write with a changed br
       if (path === "/api/portfolio") return json(portfolio(owner));
       if (path === "/api/profile")
         return json({ handle: null, public_display_name: null, profile_public: false });
+      // The server binds CSRF to the session cookie, so A's token is rejected
+      // under B's session before anything changes.
+      const token = (init?.headers as Record<string, string>)["X-CSRF-Token"];
+      if (token !== owner)
+        return new Response(JSON.stringify({ detail: "Invalid CSRF token" }), { status: 403 });
       writes();
       return json(portfolio(owner));
     }),
@@ -175,9 +182,12 @@ it("revalidates identity before an old owner's draft can write with a changed br
     target: { value: "Private A edit" },
   });
   owner = "B";
+  requests.length = 0;
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByRole("button", { name: "Open B" });
   expect(writes).not.toHaveBeenCalled();
+  expect(requests.slice(0, 2)).toEqual(["POST /api/commands/update_project", "GET /api/me"]);
+  expect(requests.filter((r) => r.startsWith("POST"))).toHaveLength(1);
 });
 
 it("step conflict/reload reconciles pristine due date, patches only dirty text, and preserves typing while save settles", async () => {

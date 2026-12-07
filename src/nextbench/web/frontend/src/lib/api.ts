@@ -96,7 +96,10 @@ export function unsafe(method: string, csrf: string, body?: unknown): RequestIni
 }
 
 // A single writer reads the latest accepted revision when each command starts.
-// A conflict blocks later queued writes until the user explicitly reloads.
+// A conflict or an unconfirmed (lost) response blocks later queued writes until
+// the user explicitly reloads. Writes use the mounted session; only a 401/403,
+// which the server returns before changing anything, re-checks identity, and a
+// rotated CSRF token for the same owner is retried once.
 export class CommandQueue {
   private tail: Promise<unknown> = Promise.resolve();
   private conflicted = false;
@@ -120,8 +123,6 @@ export class CommandQueue {
   run(operation: string, args: unknown, options?: { expectedRevision: number }): Promise<Snapshot> {
     const next = this.tail.then(async () => {
       this.checkActive();
-      await this.authorize?.(this.controller.signal);
-      this.checkActive();
       if (this.conflicted)
         throw new ApiError(
           412,
@@ -136,19 +137,40 @@ export class CommandQueue {
             409,
             "Backup preview expired. Preview the backup again before replacement.",
           );
-        const result = await apiFetch<Snapshot>(`/api/commands/${operation}`, {
-          ...unsafe("POST", this.csrf(), args),
-          signal: this.controller.signal,
-          headers: {
-            ...unsafe("POST", this.csrf()).headers,
-            "If-Match": `"${options?.expectedRevision ?? revision}"`,
-          },
-        });
+        const send = () =>
+          apiFetch<Snapshot>(`/api/commands/${operation}`, {
+            ...unsafe("POST", this.csrf(), args),
+            signal: this.controller.signal,
+            headers: {
+              ...unsafe("POST", this.csrf()).headers,
+              "If-Match": `"${options?.expectedRevision ?? revision}"`,
+            },
+          }).catch((error) => {
+            if (error instanceof ApiError) throw error;
+            this.checkActive();
+            throw new ApiError(
+              0,
+              "The server did not confirm this change, so it may or may not have been saved. Reload the latest portfolio to check. Your draft is retained.",
+            );
+          });
+        let result: Snapshot;
+        try {
+          result = await send();
+        } catch (error) {
+          if (!(error instanceof ApiError && [401, 403].includes(error.status) && this.authorize))
+            throw error;
+          const csrf = this.csrf();
+          await this.authorize(this.controller.signal);
+          this.checkActive();
+          if (this.csrf() === csrf) throw error;
+          result = await send();
+        }
         this.checkActive();
         this.accept(result);
         return result;
       } catch (error) {
-        if (error instanceof ApiError && [412, 428].includes(error.status)) this.conflicted = true;
+        if (error instanceof ApiError && [0, 412, 428].includes(error.status))
+          this.conflicted = true;
         throw error;
       }
     });
