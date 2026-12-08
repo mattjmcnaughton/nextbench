@@ -36,6 +36,18 @@ def set_cookie(response, settings, raw, *, binding=False):
     )
 
 
+def clear_cookie(response, settings, *, binding=False):
+    """Delete with the attributes the cookie was set with: browsers ignore a
+    ``__Host-`` deletion without Secure, which leaves the cookie in place."""
+    response.delete_cookie(
+        cookie_name(settings, binding=binding),
+        httponly=True,
+        secure=settings.base_url.startswith("https://"),
+        samesite="lax",
+        path="/",
+    )
+
+
 @router.get("/auth/login")
 async def login(request: Request, return_to: str = "/"):
     url, binding = await service.begin_login(
@@ -70,12 +82,12 @@ async def callback(request: Request, state: str = "", code: str = ""):
             status_code=303,
             headers={"Cache-Control": "no-store"},
         )
-        response.delete_cookie(cookie_name(settings, binding=True), path="/")
+        clear_cookie(response, settings, binding=True)
         return response
     response = RedirectResponse(
         return_path, status_code=303, headers={"Cache-Control": "no-store"}
     )
-    response.delete_cookie(cookie_name(settings, binding=True), path="/")
+    clear_cookie(response, settings, binding=True)
     set_cookie(response, settings, raw)
     return response
 
@@ -107,7 +119,7 @@ async def logout(request: Request):
     actor = await resolve_actor(request, browser_only=True)
     await service.logout(request.app.state.engine, actor)
     response = private_json({"ok": True})
-    response.delete_cookie(cookie_name(request.app.state.settings), path="/")
+    clear_cookie(response, request.app.state.settings)
     return response
 
 

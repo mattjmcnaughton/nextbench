@@ -203,8 +203,11 @@ async def test_identity_admission_and_concurrent_provisioning(auth_app):
     await asyncio.gather(
         *(browser_auth.admit_identity(engine, settings, claims) for _ in range(2))
     )
+    # Email case never matters, on either side of the allowlist.
     await browser_auth.admit_identity(
-        engine, settings, {**claims, "sub": "subject-two"}
+        engine,
+        settings,
+        {**claims, "sub": "subject-two", "email": "Person@Example.TEST"},
     )
     async with engine.connect() as connection:
         assert len(await repo.rows(connection, users)) == 2
@@ -487,3 +490,23 @@ async def test_demo_is_explicitly_gated_and_cookie_flags(auth_app):
         part in cookie for part in ("HttpOnly", "Secure", "SameSite=lax", "Path=/")
     )
     assert "Domain=" not in cookie
+
+
+async def test_logout_clears_the_host_cookie_so_browsers_drop_it(auth_app):
+    app, client = auth_app
+    app.state.settings.demo_mode = True
+    app.state.settings.base_url = "https://testserver"
+    origin = {"Origin": "https://testserver"}
+    assert (
+        await client.post("https://testserver/auth/demo", headers=origin)
+    ).status_code == 200
+    me = await client.get("https://testserver/api/me")
+    response = await client.post(
+        "https://testserver/auth/logout",
+        headers={**origin, "X-CSRF-Token": me.json()["csrf_token"]},
+    )
+    assert response.status_code == 200, response.text
+    # Browsers ignore a __Host- deletion without Secure, leaving the session set.
+    cleared = response.headers["set-cookie"]
+    assert cleared.startswith('__Host-nextbench_session=""')
+    assert "Secure" in cleared and "Path=/" in cleared

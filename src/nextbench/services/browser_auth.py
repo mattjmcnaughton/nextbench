@@ -190,8 +190,14 @@ async def admit_identity(engine, settings, claims, *, demo=False):
     elif (
         claims.get("iss") != settings.auth0_issuer
         or claims.get("email_verified") is not True
-        or claims.get("email")
-        not in {e.strip() for e in settings.allowed_emails.split(",") if e.strip()}
+        or not isinstance(claims.get("email"), str)
+        # Email case never matters: compare both sides casefolded.
+        or claims["email"].strip().casefold()
+        not in {
+            e.strip().casefold()
+            for e in settings.allowed_emails.split(",")
+            if e.strip()
+        }
     ):
         raise HTTPException(403, NOT_ADMITTED)
     if not isinstance(claims.get("sub"), str) or not claims["sub"]:
